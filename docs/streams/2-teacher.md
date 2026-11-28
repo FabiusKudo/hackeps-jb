@@ -34,8 +34,18 @@ suggests, the teacher decides. Judging focus: classroom as the unit, teacher in 
 - `pnpm lint && pnpm build` pass.
 
 ## Log
-- Status: not started
+- Status: phase 1 done (branch `stream/2-teacher` from `base-v2`)
 ### Done
+- Pre-existing on base: `StudentGrid`, `ClassPatternsPanel`, `TeacherOptionsPanel`, `TeacherDashboard` (polls 5s + realtime, decisions via `POST /api/options`), `/teacher?session=CODE`. Phases 2 and 4 need extending, not rewriting.
+- Phase 1: `/teacher/new` (`src/app/(teacher)/teacher/new/page.tsx`), `components/teacher/NewSession.tsx` (library picker, generate drafts via `/api/generate`, create via `/api/sessions`, then POST each approved draft to `/api/sessions/CODE/exercises`), `DraftCard.tsx` (edit + approve; unapproved drafts are never saved), `JoinScreen.tsx` (projector: big code + QR + URL).
+- Added `/teacher/[code]` dashboard route (reuses `TeacherDashboard`) so JoinScreen's link works. Dependencies added: `qrcode`, `@types/qrcode`.
+- Verified: `pnpm lint && pnpm build` pass.
 ### Next
+- Phase 2: counters (joined / solved / stuck now) at top of dashboard; check `/teacher/[code]` against DEMO42.
+- Phase 3: student drawer (timeline from `snapshot.recentAttempts`, diagnosis from `snapshot.insights.diagnoses`).
+- Phase 4: Edit/Accept/Dismiss exist; add "Refresh insights" (force) + "Plan for tomorrow" with copy.
+- Phase 5: projector mode, anonymize toggle, null-insights safety, link `/teacher/new` from `/teacher`.
 ### Requests for other streams
+- Stream file says `/api/options/decision`; CONTRACTS says `POST /api/options`. Using the latter.
 ### Needs a human
+- Manual check of `/teacher/new` with the real `generateExercises` once stream 3 replaces the stub; scan the QR on a phone.
