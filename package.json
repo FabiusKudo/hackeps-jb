@@ -7,7 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "seed": "tsx --env-file=.env.local scripts/seed.ts"
+    "seed": "tsx --env-file=.env.local scripts/seed.ts",
+    "seed:demo": "tsx --env-file=.env.local scripts/seed-demo.ts",
+    "reset:demo": "tsx --env-file=.env.local scripts/reset-demo.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

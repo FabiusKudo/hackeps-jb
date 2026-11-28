@@ -1,8 +1,44 @@
-# PROCESS.md — agentic dev log
+# PROCESS.md: agentic development log
 
-Format: date · agent · task, then what we redirected/rejected/changed and why.
+How we built this with agents in JetBrains Air, and where humans reviewed, redirected or rejected
+their work. **Teammates: fill in the sections marked TODO for your stream.**
 
-## 2026-11-28 · Claude Code · AI routes (/api/hint, /api/diagnose, /api/patterns)
+Entry format: `### date · agent · stream/task`, then what the agent did, what we redirected, rejected
+or changed and **why**, and how we verified it.
+
+## 1. Agents used
+
+| Agent (in Air) | Used for | Who steered |
+|---|---|---|
+| Claude Code (Opus 5.5) | Stream 4: data, API, demo | TODO |
+| Claude Code (Sonnet 5.5) | Stream 2: teacher UI | TODO |
+| TODO | Streams 0, 1, 3, 5 | TODO |
+| Junie Lite | TODO (comparison task) | TODO |
+
+## 2. Parallel streams protocol
+
+Five streams, one per teammate account, built at the same time from a frozen base (`base-v2`):
+
+| Stream | Area | Branch |
+|---|---|---|
+| 0 | Contracts + stubs so everything compiles from minute one | `stream/0-base` |
+| 1 | Student flow, grading, exercises | `stream/1-student` |
+| 2 | Teacher dashboard, session creation | `stream/2-teacher` |
+| 3 | AI: classify → diagnose → cluster → options, generation, hint guard | `stream/3-ai` |
+| 4 | Supabase, API plumbing, demo data, story | `stream/4-data-demo` |
+| 5 | Integration (merge 4 → 3 → 1 → 2) | from `main` |
+
+Rules that made it work ([`docs/PROTOCOL.md`](docs/PROTOCOL.md)): strict **file ownership** (shared
+files only via streams 0/5), **frozen contracts** ([`docs/CONTRACTS.md`](docs/CONTRACTS.md)): consume
+others' functions even while they're stubs. Each stream's **log is its memory**, so any account can take
+over with `/stream <n>` when usage runs out (`/handoff`). Each phase ends with `pnpm lint && pnpm build`
+plus acceptance checks before commit + push.
+
+TODO (stream 5): what conflicted at integration and how it was resolved.
+
+## 3. Reviewed / rejected outputs
+
+### 2026-11-28 · Claude Code · AI routes (/api/hint, /api/diagnose, /api/patterns)
 - Task: implement the 3 routes with OpenAI, model from env OPENAI_MODEL, zod-validated structured outputs,
   server-side check that rejects hints leaking the solution and regenerates.
 - Redirected: my first prompt was cut off ("Diagnose reads the student's full…"), so the agent built only
@@ -14,7 +50,7 @@ Format: date · agent · task, then what we redirected/rejected/changed and why.
   a root error → 3 clusters a teacher can act on (indexing/crash location, copy vs reference, loop placement).
 - Kept: always-available fallbacks (fixed safe hints, step-1 tag grouping) so the demo can't crash without a key.
 
-## 2026-11-28 · Claude Code · /api/hint: server-side level, diagnosis-aware, explain-on-correct (8ce2cfc)
+### 2026-11-28 · Claude Code · /api/hint: server-side level, diagnosis-aware, explain-on-correct (8ce2cfc)
 - Task: /api/hint takes studentId + sessionCode; compute the level server-side from hints this student
   already used on this exercise; aim the hint with their latest StudentDiagnosis; record every hint so
   attempts/dashboard can show hintsUsed; keep language optional.
@@ -32,7 +68,7 @@ Format: date · agent · task, then what we redirected/rejected/changed and why.
 - Known limitation: hint and diagnosis store is in memory (resets on restart, not shared across Vercel
   instances) → move to Supabase before the demo.
 
-## 2026-11-28 · Claude Code · Checkpoint 1: Supabase persistence, join flow, live dashboard
+### 2026-11-28 · Claude Code · Checkpoint 1: Supabase persistence, join flow, live dashboard
 - Task: persist sessions/students/attempts/hints/diagnoses in Supabase, students join /play/<code>,
   dashboard shows live joins + attempts within ~5s on Vercel.
 - Steered: the agent first planned to merge only main. I had it build on feat/ai-hint-level (live grid +
@@ -45,3 +81,39 @@ Format: date · agent · task, then what we redirected/rejected/changed and why.
 - Verified: scripts/simulate-class.mjs (2 students, wrong→right and wrong×2) against a prod build →
   rows in students/attempts/hints, /api/dashboard shows both (on_track / support), rejoin by name reuses
   the row, unknown session → 404. Classify is still a stub → TODO in /api/attempts.
+
+### 2026-11-28 · Claude Code (Opus) · stream 4: data, API plumbing, demo
+- Task: replace the in-memory stubs (sessions' exercise lists, insights cache) with Supabase, harden the
+  routes to the contract error format, build a 20-student demo class and the demo/pitch docs.
+- Conflict noticed: the stream file asked for `POST /api/options/decision` and a misconception called
+  `list_aliasing`. CONTRACTS.md says `POST /api/options`, and stream 3's fixed taxonomy calls it
+  `copy_vs_reference`. Kept the contract names, so the seeded tags cluster with live AI tags.
+- Steered: the shared Supabase didn't have the new migration yet. Instead of letting the dashboard
+  crash, db.ts detects "missing table/column" errors, warns once and falls back. Verified on the real
+  DB before migrating.
+- Held back on purpose: `pnpm seed:demo` wipes DEMO42's live rows in the shared DB, so the agent
+  tested it on a throwaway code (`--code S4TEST`, then `reset:demo --drop`) and left the real reseed to
+  a human.
+- Demo data guard: the seed builder grades every scripted answer with the real `isCorrect` and throws
+  if a "wrong + tagged" answer would actually grade correct. That caught nothing this time, but it keeps
+  the story honest if exercises change.
+
+## 4. Claude vs Junie: same task, two agents
+
+TODO: task given to both, the prompt, what each produced (diff size, correctness, style), which one
+we kept and why. Suggested: the same exercise component, or `gradeAttempt`.
+
+| | Claude Code | Junie Lite |
+|---|---|---|
+| Task | | |
+| Time to first working version | | |
+| Bugs found in review | | |
+| Kept? Why | | |
+
+## 5. Screenshots
+
+TODO: add to `docs/screenshots/` and link here.
+- [ ] Air with several agents running in parallel (one per stream)
+- [ ] A diff we rejected or redirected, with the review comment
+- [ ] Student phone: hint level 1 → 3, no answer revealed
+- [ ] Teacher dashboard: clusters + options, an edited + accepted option
