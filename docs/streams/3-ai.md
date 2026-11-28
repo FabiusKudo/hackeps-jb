@@ -36,7 +36,7 @@ pedagogical design (criterion 3).
 - Eval passes; `pnpm lint && pnpm build` pass.
 
 ## Log
-- Status: phases 1–2 done (classify, refreshInsights loop)
+- Status: phases 1–3 done (classify, refreshInsights loop, generateExercises)
 ### Done
 - **P1 classifyAttempt** — `src/lib/ai/misconceptions.ts` (fixed 13-tag taxonomy incl. all mock tags),
   `src/lib/ai/classify.ts` (rule-based `guessMisconception` per kind → short structured-output call that
@@ -64,8 +64,17 @@ pedagogical design (criterion 3).
   (Supabase vars blanked): 4 merged clusters, 3 options citing attempt ids, ~14 s. Memory check: accepting
   the reframe + dismissing the pairing → next run proposes warm-up, check-in Pau, pairing Ana+Marc, and
   carries the accepted reframe.
+- **P3 generateExercises** — `src/lib/ai/generate.ts` (re-exported from insights.ts with `GenerateInput`,
+  plus `isDraft(e)`). Structured output → zod per-kind rules: 3–12 non-empty lines, tabs→spaces, no fences;
+  parsons lines unique; find_bug `bugLine` in range; predict_output `expectedOutput` non-empty; not identical
+  to the base. Invalid drafts are fed back as rejection reasons for one retry. Ids are `draft-<kind>-…`
+  (teacher must approve via `POST /api/sessions/CODE/exercises`). `concept` may be a taxonomy tag
+  (e.g. `copy_vs_reference`) → targets that misconception. No model → marked copies of a library exercise.
+  Verified with real model: 2 drafts per kind all valid (find_bug variants of find_max with bugLine 2,
+  aliasing predict_output with correct expected output). First prompt made parsons use `x - x` tricks to
+  force a unique order — rejected, prompt changed to "small function, no artificial tricks"; re-run clean.
 ### Next
-- P3 generateExercises.
+- P4 hint quality check (diagnosis + level + guard + language).
 ### Requests for other streams
 - **Stream 2 (dashboard)**: `insights.options` may hold 2–3 new suggestions **plus** previously accepted
   options appended at the end (so accepted cards don't vanish on refresh). Render accepted ones as such.

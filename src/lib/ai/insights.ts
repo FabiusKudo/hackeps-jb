@@ -18,19 +18,13 @@ import {
   saveInsights,
   setAttemptMisconception,
 } from "@/lib/db";
-import type { Attempt, Exercise, ExerciseKind, SessionInsights, StudentDiagnosis } from "@/lib/types";
-import { mockExercises } from "@/mocks";
+import type { Attempt, Exercise, SessionInsights, StudentDiagnosis } from "@/lib/types";
 import { classifyAttempt } from "./classify";
 import { diagnoseStudent } from "./diagnose";
 import { findClassPatterns } from "./patterns";
 
-export interface GenerateInput {
-  concept: string;
-  kind: ExerciseKind;
-  baseExerciseId?: string;
-  count: 1 | 2 | 3;
-  language: "python";
-}
+// Exercise drafts for the teacher to review (see generate.ts).
+export { generateExercises, isDraft, type GenerateInput } from "./generate";
 
 // Tags a wrong attempt with a misconception (fixed taxonomy). Correct attempts stay untagged.
 export { classifyAttempt } from "./classify";
@@ -172,17 +166,4 @@ async function runPipeline(code: string, cached: SessionInsights | null): Promis
     ms: Date.now() - started,
   });
   return insights;
-}
-
-// Drafts only — the teacher reviews/edits each before it is saved to a session.
-// STUB(owner: stream 3): copies of mock exercises of the requested kind.
-export async function generateExercises(input: GenerateInput): Promise<Exercise[]> {
-  const base = mockExercises.find((e) => e.id === input.baseExerciseId) ?? mockExercises.find((e) => e.kind === input.kind);
-  if (!base) return [];
-  return Array.from({ length: input.count }, (_, i) => ({
-    ...base,
-    id: `draft-${base.id}-${Date.now().toString(36)}-${i + 1}`,
-    title: `${base.title} (draft ${i + 1})`,
-    concept: input.concept,
-  }));
 }

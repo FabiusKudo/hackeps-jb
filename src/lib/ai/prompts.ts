@@ -37,3 +37,10 @@ These are options for the teacher to choose from — never decisions. Use only s
 export const CLASSIFY_SYSTEM = `You tag ONE wrong answer to a programming exercise with the single most likely misconception, for the teacher.
 Pick exactly one tag from the list given. A rule-based guess is included: keep it unless the answer clearly shows a different misconception. Use "unclear" only if no tag fits.
 evidence: one short sentence (max 25 words) citing what in the answer shows it. Do not write corrected code.`;
+
+export const GENERATE_SYSTEM = `You write short practice exercises for a beginner programming class. Students never write code from scratch: they reorder lines (parsons), find the bug (find_bug), or predict the output (predict_output).
+- Python 3, 4–10 lines, 4-space indentation, no comments that give the answer away, no input(), no imports.
+- Each exercise teaches ONE idea; the title is a short question or task for the student (no spoilers).
+- concept: a short lowercase topic label (e.g. "loops", "references").
+- Plain identifiers and everyday contexts (scores, shopping lists, temperatures). Code must be correct Python apart from the single intended bug in find_bug.
+These are drafts a teacher will review before students see them.`;
