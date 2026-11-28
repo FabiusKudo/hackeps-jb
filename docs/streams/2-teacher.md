@@ -34,18 +34,19 @@ suggests, the teacher decides. Judging focus: classroom as the unit, teacher in 
 - `pnpm lint && pnpm build` pass.
 
 ## Log
-- Status: phases 1-2 done (branch `stream/2-teacher` from `base-v2`)
+- Status: phases 1-3 done (branch `stream/2-teacher` from `base-v2`)
 ### Done
 - Pre-existing on base: `StudentGrid`, `ClassPatternsPanel`, `TeacherOptionsPanel`, `TeacherDashboard` (polls 5s + realtime, decisions via `POST /api/options`), `/teacher?session=CODE`. Phases 2 and 4 need extending, not rewriting.
 - Phase 1: `/teacher/new` (`src/app/(teacher)/teacher/new/page.tsx`), `components/teacher/NewSession.tsx` (library picker, generate drafts via `/api/generate`, create via `/api/sessions`, then POST each approved draft to `/api/sessions/CODE/exercises`), `DraftCard.tsx` (edit + approve; unapproved drafts are never saved), `JoinScreen.tsx` (projector: big code + QR + URL).
 - Added `/teacher/[code]` dashboard route (reuses `TeacherDashboard`) so JoinScreen's link works. Dependencies added: `qrcode`, `@types/qrcode`.
 - Verified: `pnpm lint && pnpm build` pass.
 - Phase 2: `components/dashboard/ClassCounters.tsx` (joined, solved at least one, stuck now, attempts) wired into `TeacherDashboard`; session title in header. Existing grid + 5s poll + realtime already covered the rest. Verified on DEMO42 via `next start` (page renders, `/api/dashboard` ok); lint+build pass.
+- Phase 3: `components/dashboard/StudentDrawer.tsx` (opens from the name button on a student card in `StudentGrid`; Esc/backdrop closes): possible-explanation block (hypothesis, confidence, evidence linking to attempts by id), attempt timeline from `snapshot.recentAttempts` (answer, correct, hints, misconception). Falls back to the card `reason` when `insights` is null. Lint+build pass; /teacher/DEMO42 serves 200 and the API has 15 recent attempts. Drawer click-through not tested in a browser.
 ### Next
-- Phase 3: student drawer (timeline from `snapshot.recentAttempts`, diagnosis from `snapshot.insights.diagnoses`).
 - Phase 4: Edit/Accept/Dismiss exist; add "Refresh insights" (force) + "Plan for tomorrow" with copy.
 - Phase 5: projector mode, anonymize toggle, null-insights safety, link `/teacher/new` from `/teacher`.
 ### Requests for other streams
+- Streams 3/4: on a fresh server `GET /api/dashboard?session=DEMO42` returns `insights: null`, so the drawer shows no hypothesis for the demo until `refreshInsights` runs (or the in-memory stub is seeded with `mockSessionInsights`).
 - Stream file says `/api/options/decision`; CONTRACTS says `POST /api/options`. Using the latter.
 ### Needs a human
 - Manual check of `/teacher/new` with the real `generateExercises` once stream 3 replaces the stub; scan the QR on a phone.

@@ -6,6 +6,7 @@ import { subscribeToAttempts } from "@/lib/realtime";
 import type { DashboardSnapshot, Exercise, DashboardOption } from "@/lib/types";
 import { ClassCounters } from "./ClassCounters";
 import { ClassPatternsPanel } from "./ClassPatternsPanel";
+import { StudentDrawer } from "./StudentDrawer";
 import { StudentGrid } from "./StudentGrid";
 import { TeacherOptionsPanel } from "./TeacherOptionsPanel";
 
@@ -21,6 +22,8 @@ export function TeacherDashboard({
   const [snapshot, setSnapshot] = useState(initial);
   const [stale, setStale] = useState(false);
   const [selectedPattern, setSelectedPattern] = useState<string | null>(null);
+  const [openStudent, setOpenStudent] = useState<string | null>(null);
+  const closeDrawer = useCallback(() => setOpenStudent(null), []);
   const sessionCode = initial.sessionCode;
 
   // Bumped on every teacher decision so a poll that started earlier can't overwrite it.
@@ -87,6 +90,7 @@ export function TeacherDashboard({
     [snapshot.diagnoses],
   );
 
+  const openSummary = snapshot.diagnoses.find((d) => d.studentId === openStudent);
   const pattern = snapshot.patterns.find((p) => p.misconception === selectedPattern);
   const highlighted = pattern ? new Set(pattern.studentIds) : null;
 
@@ -114,7 +118,17 @@ export function TeacherDashboard({
 
       <ClassCounters students={snapshot.diagnoses} exerciseCount={snapshot.session?.exerciseIds.length ?? 0} />
 
-      <StudentGrid diagnoses={snapshot.diagnoses} highlighted={highlighted} />
+      <StudentGrid diagnoses={snapshot.diagnoses} highlighted={highlighted} onOpen={setOpenStudent} />
+
+      {openStudent && openSummary && (
+        <StudentDrawer
+          student={openSummary}
+          attempts={snapshot.recentAttempts.filter((a) => a.studentId === openStudent)}
+          diagnosis={snapshot.insights?.diagnoses.find((d) => d.studentId === openStudent)}
+          exercises={exercises}
+          onClose={closeDrawer}
+        />
+      )}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <ClassPatternsPanel

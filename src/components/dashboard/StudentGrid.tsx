@@ -7,9 +7,11 @@ const ORDER: StudentStatus[] = ["support", "on_track", "challenge"];
 export function StudentGrid({
   diagnoses,
   highlighted,
+  onOpen,
 }: {
   diagnoses: StudentSummary[];
   highlighted: Set<string> | null;
+  onOpen?: (studentId: string) => void;
 }) {
   const sorted = [...diagnoses].sort(
     (a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status) || a.name.localeCompare(b.name),
@@ -49,7 +51,7 @@ export function StudentGrid({
                 )}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-medium">{d.name}</span>
+                  <button type="button" onClick={() => onOpen?.(d.studentId)} className="rounded font-medium underline-offset-2 hover:underline focus-visible:outline-2" aria-label={`Open details for ${d.name}`}>{d.name}</button>
                   <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", meta.chip)}>
                     {meta.label}
                   </span>
