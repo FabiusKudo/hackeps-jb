@@ -56,6 +56,21 @@ export interface TeacherOption {
   targetStudentIds?: string[];
 }
 
+// A class session students join with a short code (e.g. "DEMO42").
+export interface Session {
+  code: string;
+  title?: string; // e.g. "Python 1 · Loops & lists" (nullable column)
+  createdAt: string;
+}
+
+// A student in one session. `id` is unique within its session.
+export interface Student {
+  id: string;
+  sessionCode: string;
+  name: string; // display name shown on the dashboard
+  joinedAt: string; // students.created_at
+}
+
 // ── Teacher dashboard view types ─────────────────────────────────────────────
 // Read models for the dashboard UI, derived from the contract types above.
 // Named differently on purpose so they don't collide with StudentDiagnosis / ClassPattern / TeacherOption.
