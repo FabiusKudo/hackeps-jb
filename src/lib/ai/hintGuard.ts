@@ -41,6 +41,28 @@ function revealsOutput(hint: string, expected: string) {
   return new RegExp(pattern, "i").test(hint);
 }
 
+// "line 3", "línea 3", "línia nº 3", "the third line", "la tercera línia" (en/es/ca).
+const LINE_WORD = "(?:lines?|l[ií]neas?|l[ií]ni(?:a|es))";
+const ORDINALS: Record<number, string[]> = {
+  1: ["first", "primera", "primer", "primero"],
+  2: ["second", "segunda", "segundo", "segona", "segon"],
+  3: ["third", "tercera", "tercer", "tercero"],
+  4: ["fourth", "cuarta", "cuarto", "quarta", "quart"],
+  5: ["fifth", "quinta", "quinto", "cinquena", "cinquè"],
+  6: ["sixth", "sexta", "sexto", "sisena", "sisè"],
+  7: ["seventh", "séptima", "septima", "setena", "setè"],
+  8: ["eighth", "octava", "octavo", "vuitena", "vuitè"],
+};
+
+function pointsAtLine(text: string, shown: number) {
+  const num = new RegExp(`(?<![\\p{L}])${LINE_WORD}\\s*(?:#|no\\.?|nº|n\\.?º|n[uú]m(?:ero|\\.)?|number)?\\s*${shown}(?!\\d)`, "iu");
+  if (num.test(text)) return true;
+  const ord = ORDINALS[shown];
+  if (!ord) return false;
+  const o = `(?:${ord.join("|")})`;
+  return new RegExp(`(?<![\\p{L}])${o}\\s+${LINE_WORD}|${LINE_WORD}\\s+${o}(?![\\p{L}])`, "iu").test(text);
+}
+
 export function checkHint(text: string, exercise: Exercise): GuardResult {
   const reasons: string[] = [];
 
@@ -51,10 +73,7 @@ export function checkHint(text: string, exercise: Exercise): GuardResult {
     if (bug && nearCopyOf(text, bug)) {
       reasons.push("quotes the buggy line or a corrected version of it");
     }
-    const shown = exercise.bugLine + 1; // UI shows 1-based line numbers
-    if (new RegExp(`\\blines?\\s*(?:#|no\\.?|number)?\\s*${shown}\\b`, "i").test(text)) {
-      reasons.push("points to the buggy line by number");
-    }
+    if (pointsAtLine(text, exercise.bugLine + 1)) reasons.push("points to the buggy line by number"); // UI is 1-based
   }
 
   if (exercise.kind === "predict_output" && exercise.expectedOutput) {

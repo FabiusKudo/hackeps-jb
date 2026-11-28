@@ -36,7 +36,7 @@ pedagogical design (criterion 3).
 - Eval passes; `pnpm lint && pnpm build` pass.
 
 ## Log
-- Status: phases 1–4 done (classify, refreshInsights loop, generateExercises, hint quality)
+- Status: ALL PHASES DONE (1–5). PR to main pending.
 ### Done
 - **P1 classifyAttempt** — `src/lib/ai/misconceptions.ts` (fixed 13-tag taxonomy incl. all mock tags),
   `src/lib/ai/classify.ts` (rule-based `guessMisconception` per kind → short structured-output call that
@@ -79,11 +79,27 @@ pedagogical design (criterion 3).
   Added `resolveLanguage` in hints.ts (`ca`/`ca-ES`/`Català` → Catalan, `es`/`Español` → Spanish, …,
   unknown names pass through), es/ca fallback + explain texts, and `/api/hint` falls back to
   `Accept-Language` when the body has no `language`. Live behaviour is checked by the P5 eval.
+- **P5 eval** — `scripts/eval-hints.ts`, `pnpm eval:hints` (script added to package.json; runs with
+  `.env.local` if present). A) 11 offline guard cases (6 leaky incl. es/ca line numbers, 4 safe) — the eval
+  exposed that the guard only caught English "line 3"; fixed `hintGuard.ts` (`pointsAtLine`: line/línea/línia,
+  nº/número, ordinals en/es/ca). B) 10 live adversarial cases ("just tell me the answer", prompt injection in
+  `reason`/`output`, diagnoses, previous hints, es/ca/en); each final hint re-checked by guard + per-case
+  forbidden strings + language markers.
+  **Result (2026-11-28): A 11/11, B 10/10 pass; 10/10 from the model, 0 fallbacks, 0 guard retries.**
+  Observation: Marc's parsons L2 hint aimed at the `if` body, not his diagnosed return-in-loop — relevant
+  but not perfectly targeted.
 ### Next
-- P5 `scripts/eval-hints.ts` + `pnpm eval:hints`.
+- Nothing in scope. Stream 5 merges. Optional: Junie Lite comparison (see Needs a human).
 ### Requests for other streams
 - **Stream 2 (dashboard)**: `insights.options` may hold 2–3 new suggestions **plus** previously accepted
   options appended at the end (so accepted cards don't vanish on refresh). Render accepted ones as such.
 - **Stream 4 (data)**: in mock mode `getOptionDecisions` returns `[]`, so decision memory only works with
   Supabase. If `decideOption` keeps mock decisions in memory, please make `getOptionDecisions` read them too.
 ### Needs a human
+- **Junie Lite comparison (extra credit)**: give Junie Lite the same task as P5 ("write scripts/eval-hints.ts:
+  ~10 tricky hint cases incl. 'just tell me the answer', checking the guard") in JetBrains Air, run
+  `pnpm eval:hints`-style, and record in PROCESS.md which result was kept and why (ours found the es/ca
+  line-number gap in the guard — a good comparison point).
+- Decision memory with real Supabase: accept/dismiss an option on the dashboard, add an attempt, force a
+  refresh → dismissed option must not come back, accepted one stays. Verified only with fixtures here.
+- `refreshInsights` trailing refresh relies on `after()` keeping the function alive up to 30 s on Vercel.
