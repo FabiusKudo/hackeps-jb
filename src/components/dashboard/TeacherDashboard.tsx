@@ -6,6 +6,8 @@ import { subscribeToAttempts } from "@/lib/realtime";
 import type { DashboardSnapshot, Exercise, DashboardOption } from "@/lib/types";
 import { ClassCounters } from "./ClassCounters";
 import { ClassPatternsPanel } from "./ClassPatternsPanel";
+import { PlanForTomorrow } from "./PlanForTomorrow";
+import { Button } from "@/components/ui/button";
 import { StudentDrawer } from "./StudentDrawer";
 import { StudentGrid } from "./StudentGrid";
 import { TeacherOptionsPanel } from "./TeacherOptionsPanel";
@@ -64,6 +66,26 @@ export function TeacherDashboard({
       clearTimeout(timer);
       unsubscribe();
     };
+  }, [refresh, sessionCode]);
+
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState(false);
+  const refreshInsights = useCallback(async () => {
+    setRefreshing(true);
+    setRefreshError(false);
+    try {
+      const res = await fetch("/api/insights/refresh", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionCode, force: true }),
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      await refresh();
+    } catch {
+      setRefreshError(true);
+    } finally {
+      setRefreshing(false);
+    }
   }, [refresh, sessionCode]);
 
   const decide = useCallback(
@@ -138,8 +160,17 @@ export function TeacherDashboard({
           selected={pattern ? selectedPattern : null}
           onSelect={setSelectedPattern}
         />
-        <TeacherOptionsPanel options={snapshot.options} names={names} onDecide={decide} />
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" disabled={refreshing} onClick={refreshInsights}>
+              {refreshing ? "Refreshing…" : "Refresh insights"}
+            </Button>
+            {refreshError && <span role="alert" className="text-xs text-destructive">Could not refresh. Showing earlier suggestions.</span>}
+          </div>
+          <TeacherOptionsPanel options={snapshot.options} names={names} onDecide={decide} />
+        </div>
       </div>
+      <PlanForTomorrow sessionCode={sessionCode} title={snapshot.session?.title} options={snapshot.options} names={names} />
     </main>
   );
 }

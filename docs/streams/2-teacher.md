@@ -34,7 +34,7 @@ suggests, the teacher decides. Judging focus: classroom as the unit, teacher in 
 - `pnpm lint && pnpm build` pass.
 
 ## Log
-- Status: phases 1-3 done (branch `stream/2-teacher` from `base-v2`)
+- Status: phases 1-4 done (branch `stream/2-teacher` from `base-v2`)
 ### Done
 - Pre-existing on base: `StudentGrid`, `ClassPatternsPanel`, `TeacherOptionsPanel`, `TeacherDashboard` (polls 5s + realtime, decisions via `POST /api/options`), `/teacher?session=CODE`. Phases 2 and 4 need extending, not rewriting.
 - Phase 1: `/teacher/new` (`src/app/(teacher)/teacher/new/page.tsx`), `components/teacher/NewSession.tsx` (library picker, generate drafts via `/api/generate`, create via `/api/sessions`, then POST each approved draft to `/api/sessions/CODE/exercises`), `DraftCard.tsx` (edit + approve; unapproved drafts are never saved), `JoinScreen.tsx` (projector: big code + QR + URL).
@@ -42,10 +42,11 @@ suggests, the teacher decides. Judging focus: classroom as the unit, teacher in 
 - Verified: `pnpm lint && pnpm build` pass.
 - Phase 2: `components/dashboard/ClassCounters.tsx` (joined, solved at least one, stuck now, attempts) wired into `TeacherDashboard`; session title in header. Existing grid + 5s poll + realtime already covered the rest. Verified on DEMO42 via `next start` (page renders, `/api/dashboard` ok); lint+build pass.
 - Phase 3: `components/dashboard/StudentDrawer.tsx` (opens from the name button on a student card in `StudentGrid`; Esc/backdrop closes): possible-explanation block (hypothesis, confidence, evidence linking to attempts by id), attempt timeline from `snapshot.recentAttempts` (answer, correct, hints, misconception). Falls back to the card `reason` when `insights` is null. Lint+build pass; /teacher/DEMO42 serves 200 and the API has 15 recent attempts. Drawer click-through not tested in a browser.
+- Phase 4: Accept/Edit/Dismiss/Undo already existed in `TeacherOptionsPanel` (post to `/api/options`). Added "Refresh insights" button (POST `/api/insights/refresh` with force, then re-fetch dashboard) and `components/dashboard/PlanForTomorrow.tsx` (accepted/edited options only, copy-to-clipboard). Checked with `next start` on DEMO42: refresh fills `insights`, accept via `/api/options` returns the edited option. UI clicks not tested in a browser; lint+build pass.
 ### Next
-- Phase 4: Edit/Accept/Dismiss exist; add "Refresh insights" (force) + "Plan for tomorrow" with copy.
 - Phase 5: projector mode, anonymize toggle, null-insights safety, link `/teacher/new` from `/teacher`.
 ### Requests for other streams
+- Stream 4: without Supabase env vars `getOptionDecisions` returns `[]`, so decisions are not stored; `decideOption` answers 200 but the next `GET /api/dashboard` shows the option as `proposed` again (the card flips back on the next 5s poll). Please keep decisions in memory in mock mode too.
 - Streams 3/4: on a fresh server `GET /api/dashboard?session=DEMO42` returns `insights: null`, so the drawer shows no hypothesis for the demo until `refreshInsights` runs (or the in-memory stub is seeded with `mockSessionInsights`).
 - Stream file says `/api/options/decision`; CONTRACTS says `POST /api/options`. Using the latter.
 ### Needs a human
