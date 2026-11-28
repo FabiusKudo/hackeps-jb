@@ -1,3 +1,4 @@
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { TeacherDashboard } from "@/components/dashboard/TeacherDashboard";
 import { getDashboard, getExercises } from "@/lib/db";
@@ -15,6 +16,7 @@ export default function TeacherPage({ searchParams }: PageProps<"/teacher">) {
 }
 
 async function DashboardLoader({ searchParams }: Pick<PageProps<"/teacher">, "searchParams">) {
+  await connection(); // live data (timestamps, teacher decisions): never prerender
   const { session } = await searchParams;
   const sessionCode = typeof session === "string" && session ? session : MOCK_SESSION_CODE;
   const [initial, exercises] = await Promise.all([getDashboard(sessionCode), getExercises()]);

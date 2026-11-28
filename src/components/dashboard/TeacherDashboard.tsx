@@ -87,7 +87,11 @@ export function TeacherDashboard({
           ) : (
             "Live"
           )}{" "}
-          · updated {new Date(snapshot.generatedAt).toLocaleTimeString()}
+          · updated{" "}
+          {/* Locale/timezone differ between server and browser, so skip the hydration check. */}
+          <time dateTime={snapshot.generatedAt} suppressHydrationWarning>
+            {new Date(snapshot.generatedAt).toLocaleTimeString()}
+          </time>
         </p>
       </header>
 
