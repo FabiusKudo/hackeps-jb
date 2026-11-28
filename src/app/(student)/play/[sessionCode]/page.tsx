@@ -1,17 +1,16 @@
 import { Suspense } from "react";
+import PlayClient from "./PlayClient";
 
+// Server wrapper: params is runtime data, so it's read inside <Suspense> (Cache Components).
 export default function PlayPage(props: PageProps<"/play/[sessionCode]">) {
   return (
-    <main className="mx-auto max-w-md p-6">
-      <Suspense fallback={<h1 className="text-xl font-semibold">Joining…</h1>}>
-        <SessionHeader params={props.params} />
-      </Suspense>
-      <p className="text-muted-foreground">Placeholder.</p>
-    </main>
+    <Suspense fallback={null}>
+      <Session params={props.params} />
+    </Suspense>
   );
 }
 
-async function SessionHeader({ params }: Pick<PageProps<"/play/[sessionCode]">, "params">) {
+async function Session({ params }: Pick<PageProps<"/play/[sessionCode]">, "params">) {
   const { sessionCode } = await params;
-  return <h1 className="text-xl font-semibold">Session {sessionCode}</h1>;
+  return <PlayClient sessionCode={sessionCode} />;
 }

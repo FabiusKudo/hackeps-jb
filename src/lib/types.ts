@@ -55,3 +55,57 @@ export interface TeacherOption {
   kind: "reframe" | "warmup_exercise" | "pairing" | "check_in";
   targetStudentIds?: string[];
 }
+
+// ── Teacher dashboard view types ─────────────────────────────────────────────
+// Read models for the dashboard UI, derived from the contract types above.
+// Named differently on purpose so they don't collide with StudentDiagnosis / ClassPattern / TeacherOption.
+
+// on_track = progressing fine · support = stuck, needs the teacher · challenge = ready for harder work
+export type StudentStatus = StudentDiagnosis["needs"];
+
+export interface StudentSummary {
+  studentId: string;
+  name: string;
+  sessionCode: string;
+  status: StudentStatus;
+  reason: string; // one short sentence the teacher can read at a glance
+  attempts: number;
+  correct: number;
+  hintsUsed: number;
+  currentMisconception?: string; // latest unresolved misconception, if any
+  updatedAt: string;
+}
+
+export interface PatternSummary {
+  misconception: string; // e.g. "off_by_one"
+  concept: string; // concept of the exercise(s) where it appeared
+  count: number; // number of attempts tagged with it
+  studentIds: string[];
+  exampleAttempt: Attempt;
+}
+
+export type DashboardOptionKind = "reexplain" | "small_group" | "assign_exercise" | "extension";
+
+// Proposed by the AI; only the teacher changes `status`. Never auto-applied.
+export type TeacherOptionStatus = "proposed" | "accepted" | "dismissed";
+
+export interface DashboardOption {
+  id: string;
+  sessionCode: string;
+  kind: DashboardOptionKind;
+  title: string;
+  body: string;
+  misconception?: string;
+  targetStudentIds: string[];
+  status: TeacherOptionStatus;
+  editedByTeacher: boolean;
+  decidedAt?: string;
+}
+
+export interface DashboardSnapshot {
+  sessionCode: string;
+  diagnoses: StudentSummary[];
+  patterns: PatternSummary[];
+  options: DashboardOption[];
+  generatedAt: string;
+}
