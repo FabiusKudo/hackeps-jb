@@ -1,8 +1,7 @@
 import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
-import { getExercises, getStudentAttempts } from "@/lib/db";
+import { getExercises, getLatestDiagnosis, getStudentAttempts, saveDiagnosis } from "@/lib/db";
 import type { StudentDiagnosis } from "@/lib/types";
-import { mockDiagnoses } from "@/mocks";
 import { getModel, getOpenAI } from "./client";
 import { DIAGNOSE_SYSTEM } from "./prompts";
 
@@ -21,9 +20,9 @@ export async function diagnoseStudent(sessionCode: string, studentId: string): P
     return { ...base, hypothesis: "No attempts yet.", evidence: [], confidence: "low", needs: "on_track" };
   }
 
-  const mock = mockDiagnoses.find((d) => d.studentId === studentId && d.sessionCode === sessionCode);
+  const previous = await getLatestDiagnosis(sessionCode, studentId);
   const fallback = (): StudentDiagnosis =>
-    mock ?? { ...base, hypothesis: "Not enough signal to diagnose yet.", evidence: [], confidence: "low", needs: "on_track" };
+    previous ?? { ...base, hypothesis: "Not enough signal to diagnose yet.", evidence: [], confidence: "low", needs: "on_track" };
 
   const model = getModel();
   if (!model) return fallback();
@@ -52,7 +51,11 @@ export async function diagnoseStudent(sessionCode: string, studentId: string): P
       text: { format: zodTextFormat(DiagnosisOutput, "student_diagnosis") },
     });
     const parsed = DiagnosisOutput.safeParse(res.output_parsed);
-    if (parsed.success) return { ...base, ...parsed.data };
+    if (parsed.success) {
+      const diagnosis: StudentDiagnosis = { ...base, ...parsed.data };
+      await saveDiagnosis(diagnosis); // /api/hint reads the latest one to aim hints
+      return diagnosis;
+    }
     console.warn("[diagnose] invalid model output:", parsed.error);
   } catch (err) {
     console.error("[diagnose] model call failed:", err);
