@@ -29,3 +29,29 @@ export interface Hint {
   level: 1 | 2 | 3; // 1 = vague question, 3 = strong nudge, never the answer
   text: string;
 }
+
+export interface StudentDiagnosis {
+  studentId: string;
+  sessionCode: string;
+  hypothesis: string; // e.g. "treats = as comparison"
+  evidence: string[]; // attempt ids / short quotes
+  confidence: "low" | "medium" | "high";
+  needs: "support" | "challenge" | "on_track";
+  updatedAt: string;
+}
+
+export interface ClassPattern {
+  sessionCode: string;
+  misconception: string;
+  concept: string;
+  studentIds: string[];
+  exampleAttemptIds: string[];
+}
+
+// Suggestions only — teacher decides.
+export interface TeacherOption {
+  title: string;
+  rationale: string;
+  kind: "reframe" | "warmup_exercise" | "pairing" | "check_in";
+  targetStudentIds?: string[];
+}

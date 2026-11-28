@@ -1,0 +1,60 @@
+import { zodTextFormat } from "openai/helpers/zod";
+import { z } from "zod";
+import { getExercises, getStudentAttempts } from "@/lib/db";
+import type { StudentDiagnosis } from "@/lib/types";
+import { mockDiagnoses } from "@/mocks";
+import { getOpenAI, hasOpenAIKey, MODEL } from "./client";
+import { DIAGNOSE_SYSTEM } from "./prompts";
+
+const DiagnosisOutput = z.object({
+  hypothesis: z.string(),
+  evidence: z.array(z.string()),
+  confidence: z.enum(["low", "medium", "high"]),
+  needs: z.enum(["support", "challenge", "on_track"]),
+});
+
+export async function diagnoseStudent(sessionCode: string, studentId: string): Promise<StudentDiagnosis> {
+  const base = { studentId, sessionCode, updatedAt: new Date().toISOString() };
+  const attempts = await getStudentAttempts(sessionCode, studentId);
+
+  if (attempts.length === 0) {
+    return { ...base, hypothesis: "No attempts yet.", evidence: [], confidence: "low", needs: "on_track" };
+  }
+
+  const mock = mockDiagnoses.find((d) => d.studentId === studentId && d.sessionCode === sessionCode);
+  const fallback = (): StudentDiagnosis =>
+    mock ?? { ...base, hypothesis: "Not enough signal to diagnose yet.", evidence: [], confidence: "low", needs: "on_track" };
+
+  if (!hasOpenAIKey()) return fallback();
+
+  const exercises = new Map((await getExercises()).map((e) => [e.id, e]));
+  const history = attempts
+    .map((a) => {
+      const ex = exercises.get(a.exerciseId);
+      return [
+        `[${a.id}] ${a.createdAt}`,
+        `exercise: ${ex ? `${ex.title} (${ex.kind}, concept: ${ex.concept})` : a.exerciseId}`,
+        `answer: ${JSON.stringify(a.answer)}`,
+        `correct: ${a.correct} · hints used: ${a.hintsUsed}`,
+        a.misconception ? `tagged misconception: ${a.misconception}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+    })
+    .join("\n\n");
+
+  try {
+    const res = await getOpenAI().responses.parse({
+      model: MODEL,
+      instructions: DIAGNOSE_SYSTEM,
+      input: `Student ${studentId}, ${attempts.length} attempts (oldest first):\n\n${history}`,
+      text: { format: zodTextFormat(DiagnosisOutput, "student_diagnosis") },
+    });
+    const parsed = DiagnosisOutput.safeParse(res.output_parsed);
+    if (parsed.success) return { ...base, ...parsed.data };
+    console.warn("[diagnose] invalid model output:", parsed.error);
+  } catch (err) {
+    console.error("[diagnose] model call failed:", err);
+  }
+  return fallback();
+}
