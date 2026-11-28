@@ -36,7 +36,7 @@ Judging focus: it actually runs (criterion 1), process (criterion 5), presentati
 - `pnpm lint && pnpm build` pass.
 
 ## Log
-- Status: phases 1–4 done
+- Status: all phases done (PR ready)
 ### Done
 - **P1 Schema** — `supabase/migrations/20261128200000_insights_session_exercises.sql` (timestamp name to keep
   CLI order after the existing migrations, instead of `002_*`): `sessions.exercise_ids text[]`, `insights`
@@ -65,11 +65,22 @@ Judging focus: it actually runs (criterion 1), process (criterion 5), presentati
   grades correct (or vice versa). Verified: seeded `S4TEST` on real Supabase → dashboard 20 cards
   (9 support / 7 on_track / 4 challenge), 3 patterns, then removed it. Test session `ZCKYGM` removed.
   Old `scripts/seed.ts` / `demo-class.ts` left as-is (`pnpm seed`); `seed:demo` supersedes them.
+- **P5 Story** — `README.md` (what/why, "teaches without solving" table, mermaid AI loop, setup, demo
+  commands), `docs/demo-checklist.md` (setup T–30 + 13-step live script with expected results, fallbacks),
+  `docs/pitch.md` (5 min mapped to the 6 criteria + Q&A), `PROCESS.md` restructured into sections
+  (agents, streams protocol, reviewed/rejected (existing entries kept verbatim + stream 4 entry),
+  Claude vs Junie, screenshots) with TODOs for teammates.
 ### Next
-- P5 story: `docs/demo-checklist.md`, `README.md`, `PROCESS.md` skeleton, `docs/pitch.md`.
+- Nothing in stream 4. For stream 5: run the migration, `pnpm seed:demo`, then the Vercel acceptance check.
 ### Requests for other streams
+- Teammates: fill the TODOs in `PROCESS.md` (agents used per stream, Claude vs Junie comparison, screenshots).
+- Stream 2: demo checklist steps 2/9/10/13 assume the drawer, "Refresh insights" and "Plan for tomorrow"
+  from your phases 3–4. Adjust the checklist wording at integration if the UI differs.
+- Stream 5: `package.json` gained scripts `seed:demo`, `reset:demo` (no new deps).
 ### Needs a human
 - Run `supabase/migrations/20261128200000_insights_session_exercises.sql` in the Supabase SQL editor
   (idempotent). Until then insights aren't shared across Vercel instances.
+- Vercel acceptance (attempts persist, dashboard within 5 s, reload keeps data) was verified on a local
+  `pnpm start` against the real Supabase, not on a Vercel preview. Re-check on the preview after integration.
 - `pnpm seed:demo` on DEMO42 was NOT run: it wipes DEMO42's live rows in the shared DB. Run it (after the
   migration) right before the demo / when the team agrees.
