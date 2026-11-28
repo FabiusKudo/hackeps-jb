@@ -1,8 +1,24 @@
-export default function TeacherPage() {
+import { connection } from "next/server";
+import { Suspense } from "react";
+import { TeacherDashboard } from "@/components/dashboard/TeacherDashboard";
+import { getDashboard, getExercises } from "@/lib/db";
+import { MOCK_SESSION_CODE } from "@/mocks";
+
+// /teacher?session=DEMO42 — one session's live dashboard (defaults to the mock session).
+export default function TeacherPage({ searchParams }: PageProps<"/teacher">) {
   return (
-    <main className="mx-auto max-w-3xl p-8">
-      <h1 className="text-2xl font-semibold">Teacher dashboard</h1>
-      <p className="text-muted-foreground">Placeholder.</p>
-    </main>
+    <Suspense
+      fallback={<p className="p-8 text-sm text-muted-foreground">Loading class dashboard…</p>}
+    >
+      <DashboardLoader searchParams={searchParams} />
+    </Suspense>
   );
+}
+
+async function DashboardLoader({ searchParams }: Pick<PageProps<"/teacher">, "searchParams">) {
+  await connection(); // live data (timestamps, teacher decisions): never prerender
+  const { session } = await searchParams;
+  const sessionCode = typeof session === "string" && session ? session : MOCK_SESSION_CODE;
+  const [initial, exercises] = await Promise.all([getDashboard(sessionCode), getExercises()]);
+  return <TeacherDashboard initial={initial} exercises={exercises} />;
 }
