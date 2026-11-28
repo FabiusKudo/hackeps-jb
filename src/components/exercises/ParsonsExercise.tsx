@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   DndContext,
   closestCenter,
@@ -129,14 +129,7 @@ export default function ParsonsExercise({
   const [submitting, setSubmitting] = useState(false);
   const submitLock = useRef(false);
 
-  // Reset if exercise changes
-  useEffect(() => {
-    setItems(makeItems(exercise.lines));
-    setStatus("idle");
-    setHint(null);
-    setHintLevel(1);
-    setHintsUsed(0);
-  }, [exercise.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // State resets when the exercise changes because the parent renders this with key={exercise.id}.
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
