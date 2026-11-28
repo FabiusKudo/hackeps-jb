@@ -16,7 +16,7 @@ const FALLBACK: Record<Hint["level"], string> = {
   3: "Look closely at the boundaries: the first and last values, and which lines run inside versus outside each block. Which of those have you checked?",
 };
 
-function describeAnswer(exercise: Exercise, answer: unknown) {
+export function describeAnswer(exercise: Exercise, answer: unknown) {
   if (exercise.kind === "parsons" && Array.isArray(answer)) {
     return answer.map((i) => exercise.lines[Number(i)] ?? "?").join("\n");
   }

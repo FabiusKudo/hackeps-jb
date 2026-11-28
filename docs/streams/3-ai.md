@@ -36,8 +36,16 @@ pedagogical design (criterion 3).
 - Eval passes; `pnpm lint && pnpm build` pass.
 
 ## Log
-- Status: not started
+- Status: phase 1 done (classify)
 ### Done
+- **P1 classifyAttempt** — `src/lib/ai/misconceptions.ts` (fixed 13-tag taxonomy incl. all mock tags),
+  `src/lib/ai/classify.ts` (rule-based `guessMisconception` per kind → short structured-output call that
+  may override it; `unclear`/failure → guess; correct attempts untagged; already-tagged attempts pass through
+  without a model call), `CLASSIFY_SYSTEM` in prompts.ts, re-exported from `insights.ts` (contract).
+  `/api/classify` is now real: `{exerciseId, answer}` → `{correct, misconception?, evidence?}`.
+  Verified: rule-based guess matches 8/9 hand tags on mock wrong attempts (no OpenAI).
+  `describeAnswer` in hints.ts is now exported.
 ### Next
+- P2 refreshInsights core loop.
 ### Requests for other streams
 ### Needs a human

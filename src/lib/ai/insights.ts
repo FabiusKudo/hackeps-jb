@@ -22,16 +22,8 @@ export interface GenerateInput {
   language: "python";
 }
 
-// Tags a wrong attempt with a misconception. Correct attempts stay untagged.
-// STUB(owner: stream 3): passes through an existing tag; no model call.
-export async function classifyAttempt(
-  attempt: Attempt,
-  exercise: Exercise,
-): Promise<{ misconception?: string; evidence?: string }> {
-  void exercise;
-  if (attempt.correct || !attempt.misconception) return {};
-  return { misconception: attempt.misconception };
-}
+// Tags a wrong attempt with a misconception (fixed taxonomy). Correct attempts stay untagged.
+export { classifyAttempt } from "./classify";
 
 const REFRESH_MIN_MS = 30_000;
 
