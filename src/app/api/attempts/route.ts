@@ -1,6 +1,8 @@
+import { after } from "next/server";
 import { z } from "zod";
-import { getExercise, getHintsUsed, submitAttempt } from "@/lib/db";
-import { isCorrect } from "@/lib/grade";
+import { classifyAttempt, refreshInsights } from "@/lib/ai/insights";
+import { getExercise, getHintsUsed, setAttemptMisconception, submitAttempt } from "@/lib/db";
+import { gradeAttempt } from "@/lib/grading";
 
 // The client sends only what the student did. `correct` and `hintsUsed` are computed here,
 // so they can't be faked from the browser. Unknown keys (e.g. a client `correct`) are stripped.
@@ -38,15 +40,28 @@ export async function POST(request: Request) {
       studentId,
       sessionCode,
       answer,
-      correct: isCorrect(exercise, answer),
+      correct: gradeAttempt(exercise, answer).correct,
       hintsUsed: await getHintsUsed(sessionCode, studentId, exerciseId),
     },
     studentName,
   );
 
-  // TODO(classify): /api/classify is still a stub. Once a real classifyAttempt(exercise, attempt) exists in
-  // src/lib/ai, call it here for wrong attempts and persist the tag with setAttemptMisconception(attempt.id, tag)
-  // (best-effort: never fail the submission because classification failed).
+  // Tag wrong attempts (best-effort: never fail the submission because classification failed).
+  let saved = attempt;
+  if (!attempt.correct) {
+    try {
+      const { misconception } = await classifyAttempt(attempt, exercise);
+      if (misconception) {
+        await setAttemptMisconception(attempt.id, misconception);
+        saved = { ...attempt, misconception };
+      }
+    } catch (err) {
+      console.error("[api/attempts] classify failed:", err);
+    }
+  }
 
-  return Response.json(attempt, { status: 201 });
+  // Throttled inside refreshInsights; runs after the response so the student never waits on it.
+  after(() => refreshInsights(sessionCode).catch((err) => console.error("[api/attempts] refreshInsights:", err)));
+
+  return Response.json(saved, { status: 201 });
 }

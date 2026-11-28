@@ -10,9 +10,13 @@ import type {
   DashboardSnapshot,
   Exercise,
   Hint,
+  OptionDecisionRecord,
   PatternSummary,
+  Session,
+  SessionInsights,
   StudentDiagnosis,
   StudentSummary,
+  TeacherOption,
 } from "@/lib/types";
 import {
   ATTEMPT_COLUMNS,
@@ -24,13 +28,21 @@ import {
   diagnosisFromRow,
   diagnosisToRow,
   exerciseFromRow,
+  exerciseToRow,
   type AttemptRow,
   type DiagnosisRow,
   type ExerciseRow,
   type HintRow,
   type StudentRow,
 } from "@/lib/db-mapping";
-import { mockAttempts, mockDashboardOptions, mockDiagnoses, mockExercises, mockStudents } from "@/mocks";
+import {
+  mockAttempts,
+  mockDashboardOptions,
+  mockDiagnoses,
+  mockExercises,
+  mockSession,
+  mockStudents,
+} from "@/mocks";
 
 export type HintEvent = Hint & {
   sessionCode: string;
@@ -124,7 +136,7 @@ export async function joinSession(sessionCode: string, name: string): Promise<St
 
 export async function getExercises(): Promise<Exercise[]> {
   const sb = db();
-  if (!sb) return mockExercises;
+  if (!sb) return [...mockExercises, ...mem.exercises.values()];
   const { data, error } = await sb.from("exercises").select(EXERCISE_COLUMNS).order("id");
   if (error) fail("getExercises", error);
   return (data as ExerciseRow[]).map(exerciseFromRow);
@@ -132,10 +144,108 @@ export async function getExercises(): Promise<Exercise[]> {
 
 export async function getExercise(id: string): Promise<Exercise | undefined> {
   const sb = db();
-  if (!sb) return mockExercises.find((e) => e.id === id);
+  if (!sb) return mockExercises.find((e) => e.id === id) ?? mem.exercises.get(id);
   const { data, error } = await sb.from("exercises").select(EXERCISE_COLUMNS).eq("id", id).maybeSingle();
   if (error) fail("getExercise", error);
   return data ? exerciseFromRow(data as ExerciseRow) : undefined;
+}
+
+// ---- Sessions (contract) ----
+
+// STUB(owner: stream 4): in-memory store for things that have no table yet (sessions.exercise_ids, insights,
+// mock-mode sessions/exercises). Lost on restart and NOT shared between Vercel instances — replace with Supabase.
+type Mem = {
+  sessions: Map<string, Session>;
+  exercises: Map<string, Exercise>;
+  insights: Map<string, SessionInsights>;
+};
+const g = globalThis as typeof globalThis & { __stubMem?: Mem };
+const mem: Mem = (g.__stubMem ??= { sessions: new Map(), exercises: new Map(), insights: new Map() });
+
+const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O/1/I
+const newCode = () => Array.from({ length: 6 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join("");
+
+export async function getSession(code: string): Promise<Session | null> {
+  const c = code.toUpperCase();
+  const cached = mem.sessions.get(c);
+  if (cached) return cached;
+  const sb = db();
+  if (!sb) return c === mockSession.code ? mockSession : null;
+  const { data, error } = await sb.from("sessions").select("code, title, created_at").eq("code", c).maybeSingle();
+  if (error) fail("getSession", error);
+  if (!data) return null;
+  const row = data as { code: string; title: string | null; created_at: string };
+  // STUB(owner: stream 4): no sessions.exercise_ids column yet → every exercise in the library, in id order.
+  const exerciseIds = (await getExercises()).map((e) => e.id);
+  return {
+    code: row.code,
+    ...(row.title ? { title: row.title } : {}),
+    exerciseIds,
+    createdAt: new Date(row.created_at).toISOString(),
+  };
+}
+
+export async function createSession(input: { title: string; exerciseIds: string[] }): Promise<Session> {
+  const session: Session = {
+    code: newCode(),
+    title: input.title,
+    exerciseIds: input.exerciseIds,
+    createdAt: new Date().toISOString(),
+  };
+  const sb = db();
+  if (sb) {
+    const { error } = await sb.from("sessions").insert({ code: session.code, title: session.title });
+    if (error) fail("createSession", error);
+  }
+  mem.sessions.set(session.code, session); // STUB(owner: stream 4): exerciseIds only kept in memory
+  return session;
+}
+
+// Saves a teacher-approved exercise (e.g. an AI draft) and appends it to the session.
+export async function addExerciseToSession(code: string, exercise: Exercise): Promise<Exercise> {
+  const sb = db();
+  if (sb) {
+    const { error } = await sb.from("exercises").upsert(exerciseToRow(exercise), { onConflict: "id" });
+    if (error) fail("addExerciseToSession", error);
+  } else {
+    mem.exercises.set(exercise.id, exercise);
+  }
+  const session = await getSession(code);
+  if (session && !session.exerciseIds.includes(exercise.id)) {
+    mem.sessions.set(session.code, { ...session, exerciseIds: [...session.exerciseIds, exercise.id] }); // STUB(owner: stream 4)
+  }
+  return exercise;
+}
+
+// The session's exercises, in session order.
+export async function getSessionExercises(code: string): Promise<Exercise[]> {
+  const session = await getSession(code);
+  if (!session) return [];
+  const all = await getExercises();
+  const byId = new Map(all.map((e) => [e.id, e]));
+  return session.exerciseIds.map((id) => byId.get(id)).filter((e): e is Exercise => Boolean(e));
+}
+
+// ---- AI insights cache (contract) ----
+
+// STUB(owner: stream 4): in memory until the `insights` table exists.
+export async function saveInsights(insights: SessionInsights): Promise<void> {
+  mem.insights.set(insights.sessionCode.toUpperCase(), insights);
+}
+
+export async function getInsights(code: string): Promise<SessionInsights | null> {
+  return mem.insights.get(code.toUpperCase()) ?? null;
+}
+
+export async function getAttemptCount(code: string): Promise<number> {
+  const sb = db();
+  if (!sb) return mockAttempts.filter((a) => a.sessionCode === code).length;
+  const { count, error } = await sb
+    .from("attempts")
+    .select("id", { count: "exact", head: true })
+    .eq("session_code", code);
+  if (error) fail("getAttemptCount", error);
+  return count ?? 0;
 }
 
 // ---- Attempts ----
@@ -428,6 +538,7 @@ function summarizeStudent(
     correct,
     hintsUsed,
     ...(currentMisconception ? { currentMisconception } : {}),
+    ...(latest ? { currentExerciseId: latest.exerciseId } : {}),
     updatedAt: times.at(-1) ?? new Date().toISOString(),
   };
 }
@@ -468,25 +579,61 @@ type DecisionRow = {
   decided_at: string;
 };
 
-export async function getDashboardOptions(sessionCode: string): Promise<DashboardOption[]> {
-  const proposed = mockDashboardOptions.filter((o) => o.sessionCode === sessionCode);
+const DASHBOARD_KIND: Record<TeacherOption["kind"], DashboardOption["kind"]> = {
+  reframe: "reexplain",
+  warmup_exercise: "assign_exercise",
+  pairing: "small_group",
+  check_in: "small_group",
+};
+
+// AI TeacherOption (insights cache) → dashboard card. Starts "proposed"; decisions are merged on top.
+export function toDashboardOption(sessionCode: string, o: TeacherOption): DashboardOption {
+  return {
+    id: o.id,
+    sessionCode,
+    kind: DASHBOARD_KIND[o.kind],
+    title: o.title,
+    body: o.rationale,
+    targetStudentIds: o.targetStudentIds ?? [],
+    status: "proposed",
+    editedByTeacher: false,
+  };
+}
+
+// Proposals: cached AI insights if any, else the static mocks (so the dashboard is never empty in dev).
+async function proposedOptions(sessionCode: string): Promise<DashboardOption[]> {
+  const insights = await getInsights(sessionCode);
+  if (insights?.options.length) return insights.options.map((o) => toDashboardOption(sessionCode, o));
+  return mockDashboardOptions.filter((o) => o.sessionCode === sessionCode);
+}
+
+// Every persisted teacher decision for the session (AI memory: don't re-suggest dismissed, build on accepted).
+export async function getOptionDecisions(sessionCode: string): Promise<OptionDecisionRecord[]> {
   const sb = db();
-  if (!sb || proposed.length === 0) return proposed;
+  if (!sb) return [];
   const { data, error } = await sb
     .from("option_decisions")
     .select("option_id, status, title, body, edited_by_teacher, decided_at")
     .eq("session_code", sessionCode);
-  if (error) fail("getDashboardOptions", error);
+  if (error) fail("getOptionDecisions", error);
+  return (data as DecisionRow[]).map((r) => ({
+    sessionCode,
+    optionId: r.option_id,
+    status: r.status,
+    title: r.title,
+    body: r.body,
+    editedByTeacher: r.edited_by_teacher,
+    decidedAt: new Date(r.decided_at).toISOString(),
+  }));
+}
+
+export async function getDashboardOptions(sessionCode: string): Promise<DashboardOption[]> {
+  const proposed = await proposedOptions(sessionCode);
+  if (proposed.length === 0) return proposed;
   const decisions = new Map<string, Decision>(
-    (data as DecisionRow[]).map((r) => [
-      r.option_id,
-      {
-        status: r.status,
-        title: r.title,
-        body: r.body,
-        editedByTeacher: r.edited_by_teacher,
-        decidedAt: new Date(r.decided_at).toISOString(),
-      },
+    (await getOptionDecisions(sessionCode)).map((d) => [
+      d.optionId,
+      { status: d.status, title: d.title, body: d.body, editedByTeacher: d.editedByTeacher, decidedAt: d.decidedAt },
     ]),
   );
   return proposed.map((o) => ({ ...o, ...decisions.get(o.id) }));
@@ -504,7 +651,7 @@ export async function decideOption(
   decision: OptionDecision,
 ): Promise<DashboardOption | undefined> {
   const current = (await getDashboardOptions(sessionCode)).find((o) => o.id === optionId);
-  const original = mockDashboardOptions.find((o) => o.id === optionId && o.sessionCode === sessionCode);
+  const original = (await proposedOptions(sessionCode)).find((o) => o.id === optionId);
   if (!current || !original) return undefined;
   const sb = db();
 
@@ -548,12 +695,20 @@ export async function decideOption(
 }
 
 export async function getDashboard(sessionCode: string): Promise<DashboardSnapshot> {
-  const [data, options] = await Promise.all([loadSession(sessionCode), getDashboardOptions(sessionCode)]);
+  const [data, options, session, insights] = await Promise.all([
+    loadSession(sessionCode),
+    getDashboardOptions(sessionCode),
+    getSession(sessionCode),
+    getInsights(sessionCode),
+  ]);
   return {
     sessionCode,
     diagnoses: summarizeSession(sessionCode, data),
     patterns: groupPatterns(data.attempts, data.exercises),
     options,
     generatedAt: new Date().toISOString(),
+    session,
+    recentAttempts: [...data.attempts].reverse().slice(0, 50),
+    insights,
   };
 }

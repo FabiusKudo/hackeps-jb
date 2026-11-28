@@ -22,4 +22,31 @@ against every contract, even before the provider stream implements it. Do NOT bu
    `git tag base-v2 && git push origin base-v2`.
 
 ## Log
-- Status: not started
+- Status: done (2026-11-28) — awaiting PR merge + `base-v2` tag
+### Done
+- Task 1: `git fetch --all`; every remote/local branch is already merged into `main` (0 commits ahead). Nothing to merge first. `main` built.
+- Task 2 — CONTRACTS.md reconciled (existing code won). Changes vs. the planning draft:
+  - Decisions route stays `POST /api/options` with `{decision:{action:"accept"|"dismiss"|"reset"}}` (no `/api/options/decision`, no `saveOptionDecision`; `decideOption` persists).
+  - Dashboard type stays `DashboardSnapshot` (alias `DashboardPayload`); cards in `diagnoses: StudentSummary[]` with existing fields (`status`, `reason`, `currentMisconception`, `updatedAt`) instead of `needs`/`lastMisconception`/`lastActiveAt`. Added `session`, `recentAttempts`, `insights`. No `decisions` array (merged into `options`).
+  - Persisted decision type named `OptionDecisionRecord` (db.ts already exports `OptionDecision`, used by dashboard components).
+  - `getExercise` returns `undefined`, not `null`.
+  - `Session.title` stays optional.
+  - Grading moved `src/lib/grade.ts` → `src/lib/grading.ts` (imports updated in /api/hint, /api/attempts).
+- Task 3 — types.ts: `TeacherOption.id`, `Session.exerciseIds`, `StudentSummary.currentExerciseId?`, `SessionInsights`, `OptionDecisionRecord`, `DashboardPayload`, new `DashboardSnapshot` fields.
+- Task 4 — stubs:
+  - `src/lib/db.ts`: `getSession`, `createSession`, `addExerciseToSession`, `getSessionExercises`, `saveInsights`/`getInsights` (in-memory STUB), `getOptionDecisions`, `getAttemptCount` (real), `toDashboardOption`; dashboard options now come from cached insights when present, else mocks.
+  - `src/lib/grading.ts`: `gradeAttempt` (wraps `isCorrect`, no `detail` yet).
+  - `src/lib/ai/insights.ts`: `classifyAttempt`, `refreshInsights` (throttled, deterministic), `generateExercises` (copies of mocks), `GenerateInput`. No OpenAI.
+  - `src/lib/ai/patterns.ts`: options get stable ids via `optionId()` (needed to compile).
+  - Routes: `POST /api/sessions`, `GET /api/sessions/[code]`, `POST /api/sessions/[code]/exercises`, `POST /api/insights/refresh`, `POST /api/generate` (zod). `/api/attempts` now uses `gradeAttempt`, awaits `classifyAttempt`, `after(refreshInsights)`.
+- Task 5 — mocks: `src/mocks/session.ts` (`mockSession`, `mockSessionInsights`: 2 patterns, 3 options with ids); ids on `mockTeacherOptions`.
+- Task 6 — `pnpm lint && pnpm build` pass. Curled every route on `next start` in mock mode (Supabase/OpenAI env blanked): all return contract shapes; 400 on bad body, 404 on unknown session.
+- Also: moved `BRIEF.md`/`PLAN.md` from repo root to `docs/`, CLAUDE.md now says to read them first, PLAN.md checkboxes match the code.
+### Next
+- Human: open PR `stream/0-base` → `main`, merge, `git tag base-v2 && git push origin base-v2`. Then launch streams 1–4.
+### Requests for other streams
+- Stream 2: use `POST /api/options` (not `/api/options/decision`) — see CONTRACTS.md.
+- Stream 4: add `insights` table + `sessions.exercise_ids`; replace in-memory STUBs in db.ts.
+- Stream 3: replace STUBs in `ai/insights.ts`; `/api/classify` route is still a fixed stub.
+### Needs a human
+- Not verified against real Supabase/Vercel (tests ran in mock mode on purpose to avoid writing to the team DB).

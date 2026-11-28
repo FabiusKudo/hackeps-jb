@@ -70,10 +70,20 @@ function baselinePatterns(ctx: Ctx): ClassPattern[] {
     .sort((a, b) => b.studentIds.length - a.studentIds.length);
 }
 
+// Stable id: same kind + same targets → same id across refreshes, so teacher decisions stick.
+// STUB(owner: stream 3) — refine if needed.
+export function optionId(o: Omit<TeacherOption, "id">): string {
+  const who = o.targetStudentIds?.length ? [...o.targetStudentIds].sort().join("-") : "";
+  const what = who || o.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
+  return `opt-${o.kind}-${what}`;
+}
+
+const withId = (o: Omit<TeacherOption, "id">): TeacherOption => ({ id: optionId(o), ...o });
+
 function baselineOptions(ctx: Ctx, patterns: ClassPattern[]): TeacherOption[] {
   const stats = studentStats(ctx);
   const name = (id: string) => ctx.students.find((s) => s.id === id)?.name ?? id;
-  const options: TeacherOption[] = [];
+  const options: Omit<TeacherOption, "id">[] = [];
 
   const top = patterns[0];
   if (top) {
@@ -102,7 +112,7 @@ function baselineOptions(ctx: Ctx, patterns: ClassPattern[]): TeacherOption[] {
       targetStudentIds: [strong.id, stuck.id],
     });
   }
-  return options.slice(0, 3);
+  return options.slice(0, 3).map(withId);
 }
 
 function promptInput(ctx: Ctx, baseline: ClassPattern[], exerciseTitle: (id: string) => string) {
@@ -139,7 +149,7 @@ function sanitize(ctx: Ctx, out: z.infer<typeof PatternsOutput>) {
     .sort((a, b) => b.studentIds.length - a.studentIds.length);
   const options: TeacherOption[] = out.options.slice(0, 3).map((o) => {
     const targets = o.targetStudentIds?.filter((id) => studentIds.has(id));
-    return { title: o.title, rationale: o.rationale, kind: o.kind, ...(targets?.length ? { targetStudentIds: targets } : {}) };
+    return withId({ title: o.title, rationale: o.rationale, kind: o.kind, ...(targets?.length ? { targetStudentIds: targets } : {}) });
   });
   return { patterns, options };
 }
