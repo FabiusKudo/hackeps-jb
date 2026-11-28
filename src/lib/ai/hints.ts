@@ -1,11 +1,12 @@
 import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
-import type { Exercise, Hint } from "@/lib/types";
+import type { Exercise, Hint, StudentDiagnosis } from "@/lib/types";
 import { getModel, getOpenAI } from "./client";
 import { checkHint } from "./hintGuard";
-import { HINT_SYSTEM } from "./prompts";
+import { EXPLAIN_SYSTEM, HINT_SYSTEM } from "./prompts";
 
 const MAX_TRIES = 3;
+const DEFAULT_LANGUAGE = "English"; // client should pass the student's language
 
 const HintOutput = z.object({ text: z.string().min(1).max(400) });
 
@@ -19,12 +20,40 @@ function describeAnswer(exercise: Exercise, answer: unknown) {
   if (exercise.kind === "parsons" && Array.isArray(answer)) {
     return answer.map((i) => exercise.lines[Number(i)] ?? "?").join("\n");
   }
+  if (exercise.kind === "find_bug") {
+    // Answers are 0-based; the prompt listing is 1-based — translate so the model doesn't mix them up.
+    const line = (answer as { line?: unknown } | null)?.line;
+    if (typeof line === "number") return `picked line ${line + 1}: ${exercise.lines[line] ?? "?"}`;
+  }
+  if (exercise.kind === "predict_output") {
+    const output = (answer as { output?: unknown } | null)?.output;
+    if (typeof output === "string") return `predicted output:\n${output}`;
+  }
   return JSON.stringify(answer);
 }
 
-type HintInput = { exercise: Exercise; answer: unknown; level: Hint["level"]; language?: string };
+export type HintInput = {
+  exercise: Exercise;
+  answer: unknown;
+  level: Hint["level"];
+  language?: string;
+  diagnosis?: StudentDiagnosis; // latest for this student, if any — used to aim the hint
+  previousHints: string[]; // hints already given on this exercise, oldest first
+};
 
-function userPrompt({ exercise, answer, level, language }: HintInput, rejected: string[]) {
+function diagnosisBlock(d: StudentDiagnosis | undefined) {
+  if (!d) return "";
+  return [
+    "Teacher-side diagnosis of this student (secret — never mention it; use it to aim the hint):",
+    `- likely misconception: ${d.hypothesis} (confidence: ${d.confidence})`,
+    `- needs: ${d.needs}`,
+  ].join("\n");
+}
+
+function userPrompt(
+  { exercise, answer, level, language, diagnosis, previousHints }: HintInput,
+  rejected: string[],
+) {
   const code = exercise.lines.map((l, i) => `${i + 1}| ${l}`).join("\n");
   const solution =
     exercise.kind === "find_bug"
@@ -37,15 +66,50 @@ function userPrompt({ exercise, answer, level, language }: HintInput, rejected: 
     code,
     solution,
     `Student's answer:\n${describeAnswer(exercise, answer)}`,
+    diagnosisBlock(diagnosis),
+    previousHints.length
+      ? `Hints already given on this exercise (build on them, don't repeat):\n${previousHints.map((h) => `- ${h}`).join("\n")}`
+      : "",
     `Give a level ${level} hint.`,
-    `Reply in: ${language ?? "the same language as the exercise title"}.`,
+    `Reply in: ${language ?? DEFAULT_LANGUAGE}.`,
     rejected.length
       ? `Your previous hints were rejected because they ${rejected.join("; ")}. Write a different hint that avoids this.`
       : "",
   ].join("\n\n");
 }
 
-export type HintResult = { hint: Hint; source: "model" | "fallback"; rejections: string[][] };
+const EXPLAIN_FALLBACK: Record<Exercise["kind"], string> = {
+  parsons: "That order works! Can you explain why each line has to be exactly where you put it?",
+  find_bug: "You found it! In your own words, what goes wrong when that line runs?",
+  predict_output: "Correct! Can you explain why the code prints exactly that?",
+};
+
+// Answer is already correct: no fix-hint, ask the student to explain instead. Not counted as a hint used.
+export async function generateExplainQuestion(input: Omit<HintInput, "level" | "previousHints">): Promise<string> {
+  const { exercise, answer, language } = input;
+  const model = getModel();
+  if (!model) return EXPLAIN_FALLBACK[exercise.kind];
+  try {
+    const res = await getOpenAI().responses.parse({
+      model,
+      instructions: EXPLAIN_SYSTEM,
+      input: [
+        `Exercise (${exercise.kind}, concept: ${exercise.concept}, ${exercise.language}): ${exercise.title}`,
+        exercise.lines.map((l, i) => `${i + 1}| ${l}`).join("\n"),
+        `Student's (correct) answer:\n${describeAnswer(exercise, answer)}`,
+        `Reply in: ${language ?? DEFAULT_LANGUAGE}.`,
+      ].join("\n\n"),
+      text: { format: zodTextFormat(HintOutput, "explain_question") },
+    });
+    const parsed = HintOutput.safeParse(res.output_parsed);
+    if (parsed.success && !parsed.data.text.includes("```")) return parsed.data.text.trim();
+  } catch (err) {
+    console.error("[hint] explain call failed:", err);
+  }
+  return EXPLAIN_FALLBACK[exercise.kind];
+}
+
+export type HintResult ={ hint: Hint; source: "model" | "fallback"; rejections: string[][] };
 
 export async function generateHint(input: HintInput): Promise<HintResult> {
   const { exercise, level } = input;

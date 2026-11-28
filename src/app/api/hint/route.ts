@@ -1,23 +1,70 @@
 import { z } from "zod";
-import { generateHint } from "@/lib/ai/hints";
-import { getExercise } from "@/lib/db";
+import { generateExplainQuestion, generateHint } from "@/lib/ai/hints";
+import { getExercise, getHintEvents, getHintsUsed, getLatestDiagnosis, recordHint } from "@/lib/db";
+import { isCorrect } from "@/lib/grade";
+import type { Hint } from "@/lib/types";
 
+// Level is NOT taken from the client: it's derived from how many hints this student already used here.
+// Unknown keys (e.g. a stale `level`) are stripped, not rejected.
 const Body = z.object({
-  exerciseId: z.string(),
+  exerciseId: z.string().min(1),
+  studentId: z.string().min(1),
+  sessionCode: z.string().min(1),
   answer: z.unknown(),
-  level: z.union([z.literal(1), z.literal(2), z.literal(3)]).default(1),
-  language: z.string().max(40).optional(), // e.g. "Catalan"; defaults to the exercise's language
+  language: z.string().max(40).optional(), // e.g. "Catalan"; defaults to English
 });
 
 export async function POST(request: Request) {
-  const body = Body.safeParse(await request.json().catch(() => null));
-  if (!body.success) return Response.json({ error: "invalid body" }, { status: 400 });
+  let json: unknown;
+  try {
+    json = await request.json();
+  } catch {
+    return Response.json({ error: "invalid JSON body" }, { status: 400 });
+  }
+  const body = Body.safeParse(json);
+  if (!body.success) {
+    return Response.json(
+      { error: "invalid body", details: z.flattenError(body.error), issues: body.error.issues },
+      { status: 400 },
+    );
+  }
+  const { exerciseId, studentId, sessionCode, answer, language } = body.data;
 
-  const exercise = await getExercise(body.data.exerciseId);
+  const exercise = await getExercise(exerciseId);
   if (!exercise) return Response.json({ error: "exercise not found" }, { status: 404 });
 
-  const { hint, source, rejections } = await generateHint({ ...body.data, exercise });
+  // Already correct → no fix-hint; ask them to explain. Not recorded as a hint used.
+  if (isCorrect(exercise, answer)) {
+    const used = await getHintsUsed(sessionCode, studentId, exerciseId);
+    const text = await generateExplainQuestion({ exercise, answer, language });
+    const hint: Hint = { level: 1, text };
+    return Response.json(hint, { headers: { "x-hint-kind": "explain", "x-hints-used": String(used) } });
+  }
+
+  const [used, previous, diagnosis] = await Promise.all([
+    getHintsUsed(sessionCode, studentId, exerciseId),
+    getHintEvents(sessionCode, studentId, exerciseId),
+    getLatestDiagnosis(sessionCode, studentId),
+  ]);
+  const level = Math.min(3, used + 1) as Hint["level"];
+
+  const { hint, source, rejections } = await generateHint({
+    exercise,
+    answer,
+    level,
+    language,
+    diagnosis,
+    previousHints: previous.map((h) => h.text),
+  });
+  const hintsUsed = await recordHint({ sessionCode, studentId, exerciseId, ...hint });
+
   return Response.json(hint, {
-    headers: { "x-hint-source": source, "x-hint-rejections": String(rejections.length) },
+    headers: {
+      "x-hint-kind": "fix",
+      "x-hint-source": source,
+      "x-hint-rejections": String(rejections.length),
+      "x-hints-used": String(hintsUsed),
+      "x-hint-diagnosis": diagnosis ? "used" : "none",
+    },
   });
 }

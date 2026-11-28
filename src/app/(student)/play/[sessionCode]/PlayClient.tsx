@@ -9,14 +9,37 @@ const PARSONS_EXERCISE = mockExercises.find((e) => e.kind === "parsons")!;
 
 // ── Name entry ────────────────────────────────────────────────────────────────
 
+type Student = { id: string; name: string };
+
 function NameEntry({
   sessionCode,
   onEnter,
 }: {
   sessionCode: string;
-  onEnter: (name: string) => void;
+  onEnter: (student: Student) => void;
 }) {
   const [value, setValue] = useState("");
+  const [joining, setJoining] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Creates (or reuses, same name) this student's row in the session, so the teacher sees them right away.
+  async function join(name: string) {
+    setJoining(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/join", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionCode, name }),
+      });
+      const data = (await res.json().catch(() => null)) as (Student & { error?: string }) | null;
+      if (!res.ok || !data?.id) throw new Error(data?.error ?? "Could not join. Try again.");
+      onEnter({ id: data.id, name: data.name });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not join. Try again.");
+      setJoining(false);
+    }
+  }
 
   return (
     <div className="flex min-h-svh flex-col items-center justify-center px-6 py-12">
@@ -35,7 +58,7 @@ function NameEntry({
           onSubmit={(e) => {
             e.preventDefault();
             const name = value.trim();
-            if (name) onEnter(name);
+            if (name && !joining) void join(name);
           }}
           className="flex flex-col gap-3"
         >
@@ -49,11 +72,16 @@ function NameEntry({
           />
           <button
             type="submit"
-            disabled={!value.trim()}
+            disabled={!value.trim() || joining}
             className="rounded-lg bg-blue-600 px-4 py-3 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 active:bg-blue-800 disabled:opacity-40 transition-colors"
           >
-            Start
+            {joining ? "Joining…" : "Start"}
           </button>
+          {error && (
+            <p role="alert" className="text-center text-sm text-red-600 dark:text-red-400">
+              {error}
+            </p>
+          )}
         </form>
       </div>
     </div>
@@ -62,16 +90,16 @@ function NameEntry({
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 
-export default function PlayClient({ sessionCode }: { sessionCode: string }) {
-  const [studentName, setStudentName] = useState<string | null>(null);
+export default function PlayClient({ sessionCode: rawCode }: { sessionCode: string }) {
+  const sessionCode = rawCode.toUpperCase(); // /play/demo42 joins DEMO42
+  const [student, setStudent] = useState<Student | null>(null);
   const [completed, setCompleted] = useState(false);
 
-  if (!studentName) {
-    return <NameEntry sessionCode={sessionCode} onEnter={setStudentName} />;
+  if (!student) {
+    return <NameEntry sessionCode={sessionCode} onEnter={setStudent} />;
   }
 
-  // Derive a stable student id from name + session (mock only; Supabase will assign real ids)
-  const studentId = `stu-${studentName.toLowerCase().replace(/\s+/g, "-")}-${sessionCode}`;
+  const { id: studentId, name: studentName } = student;
 
   return (
     <main className="mx-auto max-w-md px-4 py-8">
@@ -98,6 +126,7 @@ export default function PlayClient({ sessionCode }: { sessionCode: string }) {
           key={PARSONS_EXERCISE.id}
           exercise={PARSONS_EXERCISE}
           studentId={studentId}
+          studentName={studentName}
           sessionCode={sessionCode}
           onComplete={() => setCompleted(true)}
         />

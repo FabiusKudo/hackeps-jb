@@ -1,64 +1,444 @@
-// Data access. Backed by src/mocks for now; swap to Supabase behind these same signatures.
+// Data access, backed by Supabase (secret key, server-only). Signatures match the former mock version.
+// If the Supabase env vars are missing (fresh local checkout), reads fall back to src/mocks and writes
+// are not persisted — with a console warning — so local dev never breaks. No in-memory state: every
+// serverless instance on Vercel must see the same data.
+import "server-only";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type {
   Attempt,
   DashboardOption,
   DashboardSnapshot,
   Exercise,
+  Hint,
   PatternSummary,
+  StudentDiagnosis,
   StudentSummary,
 } from "@/lib/types";
-import { mockAttempts, mockDashboardOptions, mockExercises, mockStudents, mockStudentSummaries } from "@/mocks";
+import {
+  ATTEMPT_COLUMNS,
+  DIAGNOSIS_COLUMNS,
+  EXERCISE_COLUMNS,
+  HINT_COLUMNS,
+  STUDENT_COLUMNS,
+  attemptFromRow,
+  diagnosisFromRow,
+  diagnosisToRow,
+  exerciseFromRow,
+  type AttemptRow,
+  type DiagnosisRow,
+  type ExerciseRow,
+  type HintRow,
+  type StudentRow,
+} from "@/lib/db-mapping";
+import { mockAttempts, mockDashboardOptions, mockDiagnoses, mockExercises, mockStudents } from "@/mocks";
+
+export type HintEvent = Hint & {
+  sessionCode: string;
+  studentId: string;
+  exerciseId: string;
+  createdAt: string;
+};
 
 export type Student = { id: string; name: string };
 
-export async function getStudents(sessionCode: string): Promise<Student[]> {
-  const ids = new Set(mockAttempts.filter((a) => a.sessionCode === sessionCode).map((a) => a.studentId));
-  return mockStudents.filter((s) => ids.has(s.id));
+// ---- Client ----
+
+let client: SupabaseClient | null | undefined;
+
+// null = no Supabase configured → mock mode.
+function db(): SupabaseClient | null {
+  if (client !== undefined) return client;
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SECRET_KEY;
+  if (!url || !key) {
+    console.warn(
+      "[db] NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SECRET_KEY not set: using read-only mocks, writes are NOT saved.",
+    );
+    client = null;
+    return client;
+  }
+  client = createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    // Live data: never let Next's fetch cache serve a stale dashboard.
+    global: { fetch: (input, init) => fetch(input, { ...init, cache: "no-store" }) },
+  });
+  return client;
 }
 
+function fail(op: string, error: { message: string }): never {
+  throw new Error(`db.${op}: ${error.message}`);
+}
+
+const key = (...parts: string[]) => parts.join("|");
+const mockName = (id: string) => mockStudents.find((s) => s.id === id)?.name;
+
+// ---- Students / sessions ----
+
+// Everyone in the session: joined students, plus anyone with an attempt or a hint.
+export async function getStudents(sessionCode: string): Promise<Student[]> {
+  return (await loadSession(sessionCode)).students;
+}
+
+// Join flow: reuse the student row with the same (case-insensitive) name in this session, else create it.
+// Returns undefined if the session doesn't exist.
+export async function joinSession(sessionCode: string, name: string): Promise<Student | undefined> {
+  const code = sessionCode.toUpperCase();
+  const clean = name.trim();
+  const sb = db();
+  if (!sb) return { id: `stu-${clean.toLowerCase().replace(/\s+/g, "-")}-${code}`, name: clean };
+
+  const session = await sb.from("sessions").select("code").eq("code", code).maybeSingle();
+  if (session.error) fail("joinSession", session.error);
+  if (!session.data) return undefined;
+
+  const find = async () => {
+    const { data, error } = await sb
+      .from("students")
+      .select(STUDENT_COLUMNS)
+      .eq("session_code", code)
+      .eq("name_key", clean.toLowerCase())
+      .maybeSingle();
+    if (error) fail("joinSession", error);
+    return data as StudentRow | null;
+  };
+
+  const existing = await find();
+  if (existing) return { id: existing.id, name: existing.name };
+
+  const { data, error } = await sb
+    .from("students")
+    .insert({ session_code: code, name: clean })
+    .select(STUDENT_COLUMNS)
+    .single();
+  if (error) {
+    // Two tabs joined with the same name at once: the other insert won, use its row.
+    const raced = error.code === "23505" ? await find() : null;
+    if (raced) return { id: raced.id, name: raced.name };
+    fail("joinSession", error);
+  }
+  const row = data as StudentRow;
+  return { id: row.id, name: row.name };
+}
+
+// ---- Exercises ----
+
 export async function getExercises(): Promise<Exercise[]> {
-  return mockExercises;
+  const sb = db();
+  if (!sb) return mockExercises;
+  const { data, error } = await sb.from("exercises").select(EXERCISE_COLUMNS).order("id");
+  if (error) fail("getExercises", error);
+  return (data as ExerciseRow[]).map(exerciseFromRow);
 }
 
 export async function getExercise(id: string): Promise<Exercise | undefined> {
-  return mockExercises.find((e) => e.id === id);
+  const sb = db();
+  if (!sb) return mockExercises.find((e) => e.id === id);
+  const { data, error } = await sb.from("exercises").select(EXERCISE_COLUMNS).eq("id", id).maybeSingle();
+  if (error) fail("getExercise", error);
+  return data ? exerciseFromRow(data as ExerciseRow) : undefined;
 }
 
+// ---- Attempts ----
+
 export async function getAttempts(sessionCode: string): Promise<Attempt[]> {
-  return mockAttempts.filter((a) => a.sessionCode === sessionCode);
+  const sb = db();
+  if (!sb) return mockAttempts.filter((a) => a.sessionCode === sessionCode);
+  const { data, error } = await sb
+    .from("attempts")
+    .select(ATTEMPT_COLUMNS)
+    .eq("session_code", sessionCode)
+    .order("created_at");
+  if (error) fail("getAttempts", error);
+  return (data as AttemptRow[]).map(attemptFromRow);
 }
 
 // Full history for one student, oldest first.
 export async function getStudentAttempts(sessionCode: string, studentId: string): Promise<Attempt[]> {
-  return mockAttempts
-    .filter((a) => a.sessionCode === sessionCode && a.studentId === studentId)
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const sb = db();
+  if (!sb) {
+    return mockAttempts
+      .filter((a) => a.sessionCode === sessionCode && a.studentId === studentId)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+  const { data, error } = await sb
+    .from("attempts")
+    .select(ATTEMPT_COLUMNS)
+    .eq("session_code", sessionCode)
+    .eq("student_id", studentId)
+    .order("created_at", { ascending: true });
+  if (error) fail("getStudentAttempts", error);
+  return (data as AttemptRow[]).map(attemptFromRow);
 }
 
-// In-memory store for new attempts (mock); swap to Supabase insert later.
-const _newAttempts: Attempt[] = [];
-
+// Server-only: called from /api/attempts.
 export async function submitAttempt(
   attempt: Omit<Attempt, "id" | "createdAt">,
+  studentName?: string,
 ): Promise<Attempt> {
-  const saved: Attempt = {
-    ...attempt,
-    id: `att-new-${Date.now()}`,
-    createdAt: new Date().toISOString(),
-  };
-  _newAttempts.push(saved);
-  return saved;
+  const sb = db();
+  if (!sb) {
+    return { ...attempt, id: `att-mock-${crypto.randomUUID()}`, createdAt: new Date().toISOString() };
+  }
+  if (studentName) {
+    // Safety net for ids that didn't come from joinSession: make sure the dashboard has a name.
+    const { error } = await sb
+      .from("students")
+      .upsert({ id: attempt.studentId, session_code: attempt.sessionCode, name: studentName }, {
+        onConflict: "id",
+        ignoreDuplicates: true,
+      });
+    if (error) console.warn(`[db] submitAttempt: could not upsert student ${attempt.studentId}: ${error.message}`);
+  }
+  const { data, error } = await sb
+    .from("attempts")
+    .insert({
+      exercise_id: attempt.exerciseId,
+      student_id: attempt.studentId,
+      session_code: attempt.sessionCode,
+      answer: attempt.answer,
+      correct: attempt.correct,
+      hints_used: attempt.hintsUsed,
+      misconception: attempt.misconception ?? null,
+    })
+    .select(ATTEMPT_COLUMNS)
+    .single();
+  if (error) fail("submitAttempt", error);
+  return attemptFromRow(data as AttemptRow);
 }
 
-// ---- Teacher dashboard (view models; mock) ----
+// Set by /api/classify (or the classify step in /api/attempts).
+export async function setAttemptMisconception(attemptId: string, misconception: string): Promise<void> {
+  const sb = db();
+  if (!sb) return;
+  const { error } = await sb.from("attempts").update({ misconception }).eq("id", attemptId);
+  if (error) fail("setAttemptMisconception", error);
+}
 
+// ---- Hints ----
+
+// Hints given to this student on this exercise, oldest first.
+export async function getHintEvents(sessionCode: string, studentId: string, exerciseId: string): Promise<HintEvent[]> {
+  const sb = db();
+  if (!sb) return [];
+  const { data, error } = await sb
+    .from("hints")
+    .select(HINT_COLUMNS)
+    .eq("session_code", sessionCode)
+    .eq("student_id", studentId)
+    .eq("exercise_id", exerciseId)
+    .order("created_at", { ascending: true });
+  if (error) fail("getHintEvents", error);
+  return (data as HintRow[]).map((r) => ({
+    level: Math.min(3, Math.max(1, r.level)) as Hint["level"],
+    text: r.text,
+    sessionCode: r.session_code,
+    studentId: r.student_id,
+    exerciseId: r.exercise_id,
+    createdAt: new Date(r.created_at).toISOString(),
+  }));
+}
+
+// Total hints used by this student on this exercise (what attempts/dashboard show as hintsUsed).
+// Seeded attempts carry hints_used without hint rows, so take the larger of the two.
+export async function getHintsUsed(sessionCode: string, studentId: string, exerciseId: string): Promise<number> {
+  const sb = db();
+  const attempts = (await getStudentAttempts(sessionCode, studentId)).filter((a) => a.exerciseId === exerciseId);
+  const fromAttempts = Math.max(0, ...attempts.map((a) => a.hintsUsed));
+  if (!sb) return fromAttempts;
+  const { count, error } = await sb
+    .from("hints")
+    .select("id", { count: "exact", head: true })
+    .eq("session_code", sessionCode)
+    .eq("student_id", studentId)
+    .eq("exercise_id", exerciseId);
+  if (error) fail("getHintsUsed", error);
+  return Math.max(fromAttempts, count ?? 0);
+}
+
+// Records a delivered hint; returns the new hintsUsed total.
+export async function recordHint(event: Omit<HintEvent, "createdAt">): Promise<number> {
+  const sb = db();
+  if (!sb) return (await getHintsUsed(event.sessionCode, event.studentId, event.exerciseId)) + 1;
+  const { error } = await sb.from("hints").insert({
+    session_code: event.sessionCode,
+    student_id: event.studentId,
+    exercise_id: event.exerciseId,
+    level: event.level,
+    text: event.text,
+  });
+  if (error) fail("recordHint", error);
+  return getHintsUsed(event.sessionCode, event.studentId, event.exerciseId);
+}
+
+// ---- Diagnoses ----
+
+export async function getLatestDiagnosis(sessionCode: string, studentId: string): Promise<StudentDiagnosis | undefined> {
+  const sb = db();
+  if (!sb) return mockDiagnoses.find((d) => d.sessionCode === sessionCode && d.studentId === studentId);
+  const { data, error } = await sb
+    .from("diagnoses")
+    .select(DIAGNOSIS_COLUMNS)
+    .eq("session_code", sessionCode)
+    .eq("student_id", studentId)
+    .order("updated_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) fail("getLatestDiagnosis", error);
+  return data ? diagnosisFromRow(data as DiagnosisRow) : undefined;
+}
+
+// Appends to the diagnosis history; the newest row is the current diagnosis.
+export async function saveDiagnosis(diagnosis: StudentDiagnosis): Promise<void> {
+  const sb = db();
+  if (!sb) return;
+  const { error } = await sb.from("diagnoses").insert(diagnosisToRow(diagnosis));
+  if (error) fail("saveDiagnosis", error);
+}
+
+// ---- Teacher dashboard (view models) ----
+
+type SessionData = {
+  students: Student[];
+  attempts: Attempt[]; // oldest first
+  exercises: Exercise[];
+  hintsUsed: Map<string, number>; // key(studentId, exerciseId) -> hints used
+  diagnoses: Map<string, StudentDiagnosis>; // studentId -> latest
+};
+
+// One round of queries for everything the dashboard needs (polled every 5s, so no N+1).
+async function loadSession(sessionCode: string): Promise<SessionData> {
+  const sb = db();
+  let studentRows: Student[] = [];
+  let hintRows: { student_id: string; exercise_id: string }[] = [];
+  let diagnoses: StudentDiagnosis[];
+
+  const [attempts, exercises] = await Promise.all([getAttempts(sessionCode), getExercises()]);
+  if (!sb) {
+    diagnoses = mockDiagnoses.filter((d) => d.sessionCode === sessionCode);
+  } else {
+    const [s, h, d] = await Promise.all([
+      sb.from("students").select(STUDENT_COLUMNS).eq("session_code", sessionCode).order("created_at"),
+      sb.from("hints").select("student_id, exercise_id").eq("session_code", sessionCode),
+      sb
+        .from("diagnoses")
+        .select(DIAGNOSIS_COLUMNS)
+        .eq("session_code", sessionCode)
+        .order("updated_at", { ascending: false }),
+    ]);
+    if (s.error) fail("loadSession.students", s.error);
+    if (h.error) fail("loadSession.hints", h.error);
+    if (d.error) fail("loadSession.diagnoses", d.error);
+    studentRows = (s.data as StudentRow[]).map((r) => ({ id: r.id, name: r.name }));
+    hintRows = h.data as { student_id: string; exercise_id: string }[];
+    diagnoses = (d.data as DiagnosisRow[]).map(diagnosisFromRow);
+  }
+
+  const hintsUsed = new Map<string, number>();
+  const hintRowCounts = new Map<string, number>();
+  for (const r of hintRows) {
+    const k = key(r.student_id, r.exercise_id);
+    hintRowCounts.set(k, (hintRowCounts.get(k) ?? 0) + 1);
+  }
+  for (const a of attempts) {
+    const k = key(a.studentId, a.exerciseId);
+    hintsUsed.set(k, Math.max(hintsUsed.get(k) ?? 0, a.hintsUsed));
+  }
+  for (const [k, n] of hintRowCounts) hintsUsed.set(k, Math.max(hintsUsed.get(k) ?? 0, n));
+
+  const latestDiagnosis = new Map<string, StudentDiagnosis>();
+  for (const d of diagnoses) if (!latestDiagnosis.has(d.studentId)) latestDiagnosis.set(d.studentId, d);
+
+  // Roster order: joined students first (join order), then anyone only seen in attempts/hints.
+  const names = new Map(studentRows.map((s) => [s.id, s.name]));
+  const ids = [
+    ...new Set([...studentRows.map((s) => s.id), ...attempts.map((a) => a.studentId), ...hintRows.map((h) => h.student_id)]),
+  ];
+  const students = ids.map((id) => ({ id, name: names.get(id) ?? mockName(id) ?? id }));
+
+  return { students, attempts, exercises, hintsUsed, diagnoses: latestDiagnosis };
+}
+
+// One card per student, computed from live attempts, hints and the latest diagnosis.
 export async function getStudentSummaries(sessionCode: string): Promise<StudentSummary[]> {
-  return mockStudentSummaries.filter((d) => d.sessionCode === sessionCode);
+  return summarizeSession(sessionCode, await loadSession(sessionCode));
+}
+
+function summarizeSession(sessionCode: string, data: SessionData): StudentSummary[] {
+  return data.students.map((s) => {
+    const attempts = data.attempts.filter((a) => a.studentId === s.id);
+    let hints = 0;
+    for (const [k, n] of data.hintsUsed) if (k.startsWith(key(s.id, ""))) hints += n;
+    return summarizeStudent(s, sessionCode, attempts, hints, data.diagnoses.get(s.id), data.exercises);
+  });
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+function summarizeStudent(
+  student: Student,
+  sessionCode: string,
+  attempts: Attempt[], // oldest first
+  hintsUsed: number,
+  diagnosis: StudentDiagnosis | undefined,
+  exercises: Exercise[],
+): StudentSummary {
+  const correct = attempts.filter((a) => a.correct).length;
+  const latest = attempts.at(-1);
+  const title = (a: Attempt) => exercises.find((e) => e.id === a.exerciseId)?.title ?? a.exerciseId;
+
+  // Latest tagged mistake that the student hasn't fixed since (no later correct attempt on that exercise).
+  const solvedLater = (a: Attempt) =>
+    attempts.some((b) => b.exerciseId === a.exerciseId && b.correct && b.createdAt > a.createdAt);
+  const currentMisconception = [...attempts].reverse().find((a) => !a.correct && a.misconception && !solvedLater(a))
+    ?.misconception;
+
+  let wrongStreak = 0;
+  for (let i = attempts.length - 1; i >= 0 && !attempts[i].correct; i--) wrongStreak++;
+
+  // A diagnosis is only trusted if no attempt came in after it; otherwise fall back to the live heuristic.
+  const freshDiagnosis = diagnosis && (!latest || diagnosis.updatedAt >= latest.createdAt) ? diagnosis : undefined;
+
+  let status: StudentSummary["status"];
+  let reason: string;
+  if (freshDiagnosis) {
+    status = freshDiagnosis.needs;
+    reason = freshDiagnosis.hypothesis;
+  } else if (!latest) {
+    status = "on_track";
+    reason = hintsUsed ? `Asked for ${plural(hintsUsed, "hint")}, no answer submitted yet.` : "Joined, no answers yet.";
+  } else if (wrongStreak >= 2 || (!latest.correct && hintsUsed >= 3)) {
+    status = "support";
+    reason = `${plural(wrongStreak, "wrong answer")} in a row on "${title(latest)}" after ${plural(hintsUsed, "hint")}.`;
+  } else if (correct === attempts.length && hintsUsed <= 1) {
+    status = "challenge";
+    reason = `${correct}/${attempts.length} correct with ${plural(hintsUsed, "hint")}. Ready for something harder.`;
+  } else {
+    status = "on_track";
+    reason = latest.correct ? `Solved "${title(latest)}".` : `Working on "${title(latest)}".`;
+  }
+
+  const times = [latest?.createdAt, diagnosis?.updatedAt].filter((t): t is string => Boolean(t)).sort();
+  return {
+    studentId: student.id,
+    name: student.name,
+    sessionCode,
+    status,
+    reason,
+    attempts: attempts.length,
+    correct,
+    hintsUsed,
+    ...(currentMisconception ? { currentMisconception } : {}),
+    updatedAt: times.at(-1) ?? new Date().toISOString(),
+  };
 }
 
 // Groups tagged attempts by misconception, most common first.
 export async function getPatternSummaries(sessionCode: string): Promise<PatternSummary[]> {
-  const attempts = await getAttempts(sessionCode);
+  const [attempts, exercises] = await Promise.all([getAttempts(sessionCode), getExercises()]);
+  return groupPatterns(attempts, exercises);
+}
+
+function groupPatterns(attempts: Attempt[], exercises: Exercise[]): PatternSummary[] {
   const byTag = new Map<string, Attempt[]>();
   for (const a of attempts) {
     if (!a.misconception) continue;
@@ -67,7 +447,7 @@ export async function getPatternSummaries(sessionCode: string): Promise<PatternS
   return [...byTag.entries()]
     .map(([misconception, list]) => ({
       misconception,
-      concept: mockExercises.find((e) => e.id === list[0].exerciseId)?.concept ?? "unknown",
+      concept: exercises.find((e) => e.id === list[0].exerciseId)?.concept ?? "unknown",
       count: list.length,
       studentIds: [...new Set(list.map((a) => a.studentId))],
       exampleAttempt: list[list.length - 1], // most recent
@@ -75,15 +455,41 @@ export async function getPatternSummaries(sessionCode: string): Promise<PatternS
     .sort((x, y) => y.studentIds.length - x.studentIds.length || y.count - x.count);
 }
 
-// In-memory teacher decisions (mock only). Kept on globalThis so dev hot-reload doesn't wipe them.
+// ---- Teacher options (AI proposals are static mocks for now; teacher decisions are persisted) ----
+
 type Decision = Pick<DashboardOption, "status" | "title" | "body" | "editedByTeacher" | "decidedAt">;
-const gDecisions = globalThis as typeof globalThis & { __optionDecisions?: Map<string, Decision> };
-const decisions = (gDecisions.__optionDecisions ??= new Map<string, Decision>());
+
+type DecisionRow = {
+  option_id: string;
+  status: "accepted" | "dismissed";
+  title: string;
+  body: string;
+  edited_by_teacher: boolean;
+  decided_at: string;
+};
 
 export async function getDashboardOptions(sessionCode: string): Promise<DashboardOption[]> {
-  return mockDashboardOptions
-    .filter((o) => o.sessionCode === sessionCode)
-    .map((o) => ({ ...o, ...decisions.get(o.id) }));
+  const proposed = mockDashboardOptions.filter((o) => o.sessionCode === sessionCode);
+  const sb = db();
+  if (!sb || proposed.length === 0) return proposed;
+  const { data, error } = await sb
+    .from("option_decisions")
+    .select("option_id, status, title, body, edited_by_teacher, decided_at")
+    .eq("session_code", sessionCode);
+  if (error) fail("getDashboardOptions", error);
+  const decisions = new Map<string, Decision>(
+    (data as DecisionRow[]).map((r) => [
+      r.option_id,
+      {
+        status: r.status,
+        title: r.title,
+        body: r.body,
+        editedByTeacher: r.edited_by_teacher,
+        decidedAt: new Date(r.decided_at).toISOString(),
+      },
+    ]),
+  );
+  return proposed.map((o) => ({ ...o, ...decisions.get(o.id) }));
 }
 
 export type OptionDecision =
@@ -98,14 +504,24 @@ export async function decideOption(
   decision: OptionDecision,
 ): Promise<DashboardOption | undefined> {
   const current = (await getDashboardOptions(sessionCode)).find((o) => o.id === optionId);
-  if (!current) return undefined;
+  const original = mockDashboardOptions.find((o) => o.id === optionId && o.sessionCode === sessionCode);
+  if (!current || !original) return undefined;
+  const sb = db();
+
   if (decision.action === "reset") {
-    decisions.delete(optionId);
-    return mockDashboardOptions.find((o) => o.id === optionId);
+    if (sb) {
+      const { error } = await sb
+        .from("option_decisions")
+        .delete()
+        .eq("session_code", sessionCode)
+        .eq("option_id", optionId);
+      if (error) fail("decideOption", error);
+    }
+    return original;
   }
+
   const title = decision.action === "accept" ? (decision.title ?? current.title) : current.title;
   const body = decision.action === "accept" ? (decision.body ?? current.body) : current.body;
-  const original = mockDashboardOptions.find((o) => o.id === optionId)!;
   const next: Decision = {
     status: decision.action === "accept" ? "accepted" : "dismissed",
     title,
@@ -113,15 +529,31 @@ export async function decideOption(
     editedByTeacher: title !== original.title || body !== original.body,
     decidedAt: new Date().toISOString(),
   };
-  decisions.set(optionId, next);
+  if (sb) {
+    const { error } = await sb.from("option_decisions").upsert(
+      {
+        session_code: sessionCode,
+        option_id: optionId,
+        status: next.status,
+        title: next.title,
+        body: next.body,
+        edited_by_teacher: next.editedByTeacher,
+        decided_at: next.decidedAt,
+      },
+      { onConflict: "session_code,option_id" },
+    );
+    if (error) fail("decideOption", error);
+  }
   return { ...current, ...next };
 }
 
 export async function getDashboard(sessionCode: string): Promise<DashboardSnapshot> {
-  const [diagnoses, patterns, options] = await Promise.all([
-    getStudentSummaries(sessionCode),
-    getPatternSummaries(sessionCode),
-    getDashboardOptions(sessionCode),
-  ]);
-  return { sessionCode, diagnoses, patterns, options, generatedAt: new Date().toISOString() };
+  const [data, options] = await Promise.all([loadSession(sessionCode), getDashboardOptions(sessionCode)]);
+  return {
+    sessionCode,
+    diagnoses: summarizeSession(sessionCode, data),
+    patterns: groupPatterns(data.attempts, data.exercises),
+    options,
+    generatedAt: new Date().toISOString(),
+  };
 }
