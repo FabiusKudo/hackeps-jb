@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { OptionDecision } from "@/lib/db";
+import { subscribeToAttempts } from "@/lib/realtime";
 import type { DashboardSnapshot, Exercise, DashboardOption } from "@/lib/types";
 import { ClassPatternsPanel } from "./ClassPatternsPanel";
 import { StudentGrid } from "./StudentGrid";
@@ -46,6 +47,20 @@ export function TeacherDashboard({
     }, POLL_MS);
     return () => clearInterval(id);
   }, [refresh]);
+
+  // Live push: refresh right away when an attempt is added or re-tagged (debounced; polling stays as fallback).
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const kick = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => void refresh(), 300);
+    };
+    const unsubscribe = subscribeToAttempts(sessionCode, { onInsert: kick, onUpdate: kick });
+    return () => {
+      clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [refresh, sessionCode]);
 
   const decide = useCallback(
     async (optionId: string, decision: OptionDecision) => {
