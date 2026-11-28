@@ -59,7 +59,7 @@ export interface TeacherOption {
 // A class session students join with a short code (e.g. "DEMO42").
 export interface Session {
   code: string;
-  title: string; // e.g. "Python 1 · Loops & lists"
+  title?: string; // e.g. "Python 1 · Loops & lists" (nullable column)
   createdAt: string;
 }
 
@@ -68,7 +68,7 @@ export interface Student {
   id: string;
   sessionCode: string;
   name: string; // display name shown on the dashboard
-  joinedAt: string;
+  joinedAt: string; // students.created_at
 }
 
 // ── Teacher dashboard view types ─────────────────────────────────────────────
