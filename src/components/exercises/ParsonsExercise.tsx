@@ -188,21 +188,23 @@ export default function ParsonsExercise({
       const res = await fetch("/api/hint", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ exerciseId: exercise.id, answer, level: hintLevel }),
+        // The server picks the level from how many hints this student already used here.
+        body: JSON.stringify({ exerciseId: exercise.id, studentId, sessionCode, answer }),
       });
       if (!res.ok) throw new Error("hint failed");
       const data: Hint = await res.json();
       setHint(data);
-      setHintsUsed((n) => n + 1);
-      // Advance hint level for next request (capped at 3)
-      if (hintLevel < 3) setHintLevel((l) => (l + 1) as 1 | 2 | 3);
+      setHintLevel(data.level);
+      // Server is the source of truth for hintsUsed ("explain" replies on a correct answer don't count).
+      const serverCount = res.headers.get("x-hints-used");
+      setHintsUsed((n) => (serverCount !== null ? Number(serverCount) : n + 1));
     } catch {
       setHint({ level: hintLevel, text: "Think about which line should run first. What needs to exist before we can use it?" });
       setHintsUsed((n) => n + 1);
     } finally {
       setHintLoading(false);
     }
-  }, [hintLoading, items, exercise.id, hintLevel]);
+  }, [hintLoading, items, exercise.id, studentId, sessionCode, hintLevel]);
 
   const done = status === "correct";
 
@@ -285,8 +287,7 @@ export default function ParsonsExercise({
             setItems(makeItems(exercise.lines));
             setStatus("idle");
             setHint(null);
-            setHintLevel(1);
-            setHintsUsed(0);
+            // hintsUsed is not reset: the server keeps counting hints for this exercise.
           }}
           className="w-full rounded-lg border border-neutral-200 dark:border-neutral-700 px-4 py-2.5 text-sm font-medium hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors"
         >
