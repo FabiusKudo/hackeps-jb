@@ -36,7 +36,7 @@ Judging focus: it actually runs (criterion 1), process (criterion 5), presentati
 - `pnpm lint && pnpm build` pass.
 
 ## Log
-- Status: phases 1–2 done
+- Status: phases 1–3 done
 ### Done
 - **P1 Schema** — `supabase/migrations/20261128200000_insights_session_exercises.sql` (timestamp name to keep
   CLI order after the existing migrations, instead of `002_*`): `sessions.exercise_ids text[]`, `insights`
@@ -47,8 +47,18 @@ Judging focus: it actually runs (criterion 1), process (criterion 5), presentati
   (PG 42P01/42703, PostgREST PGRST204/205) they warn once and fall back (insights in memory; sessions
   without a list play every library exercise). Mock mode (no env vars) unchanged. `createSession`
   retries on join-code collision.
+- **P3 Routes** — all stream-4 routes (`attempts`, `dashboard`, `join`, `options`, `sessions`,
+  `sessions/[code]`, `sessions/[code]/exercises`): 400 `{error, details}` (zod flattenError), 404 unknown
+  ids, 500 generic + server log; session codes trimmed + upper-cased. `/api/sessions` rejects unknown
+  exerciseIds; `/api/sessions/[code]/exercises` rejects drafts without an answer key (find_bug bugLine,
+  predict expectedOutput). `/api/dashboard` imports only `db.ts` → zero OpenAI calls.
+  Decision route stays `POST /api/options` (CONTRACTS wins over the stream file's `/options/decision`).
+  Verified with `pnpm start` against the real Supabase (migration NOT run → fallbacks hit, all OK):
+  create session → ordered exercises → join (lower-case code) → 2 attempts graded → approve exercise →
+  appended → dashboard shows the student, 2 recent attempts, insights cache.
 ### Next
-- P3 routes: uniform error format (400 `{error, details}`, 404, 500 generic), code upper-casing, try/catch.
+- P4 `scripts/seed-demo.ts` + `scripts/reset-demo.ts`, `pnpm seed:demo` / `pnpm reset:demo`.
+- Delete test session `ZCKYGM` + exercise `ex-s4-test` (created while verifying P3).
 ### Requests for other streams
 ### Needs a human
 - Run `supabase/migrations/20261128200000_insights_session_exercises.sql` in the Supabase SQL editor

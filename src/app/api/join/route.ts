@@ -13,7 +13,13 @@ export async function POST(request: Request) {
   if (!body.success) {
     return Response.json({ error: "invalid body", details: z.flattenError(body.error) }, { status: 400 });
   }
-  const student = await joinSession(body.data.sessionCode, body.data.name);
+  let student;
+  try {
+    student = await joinSession(body.data.sessionCode, body.data.name);
+  } catch (err) {
+    console.error("[api/join]", err);
+    return Response.json({ error: "could not join session" }, { status: 500 });
+  }
   if (!student) {
     return Response.json({ error: `No class with code ${body.data.sessionCode.toUpperCase()}` }, { status: 404 });
   }
