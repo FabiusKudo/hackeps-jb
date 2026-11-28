@@ -31,3 +31,17 @@ Format: date · agent · task, then what we redirected/rejected/changed and why.
   hints; explain path for correct answers (incl. Catalan, trailing whitespace); missing studentId → 400.
 - Known limitation: hint and diagnosis store is in memory (resets on restart, not shared across Vercel
   instances) → move to Supabase before the demo.
+
+## 2026-11-28 · Claude Code · Checkpoint 1: Supabase persistence, join flow, live dashboard
+- Task: persist sessions/students/attempts/hints/diagnoses in Supabase, students join /play/<code>,
+  dashboard shows live joins + attempts within ~5s on Vercel.
+- Steered: the agent first planned to merge only main. I had it build on feat/ai-hint-level (live grid +
+  /api/attempts already there) and integrate person D's feat/data-supabase (exercises/attempts schema,
+  db-mapping, seed) instead of writing a competing 001_init.sql. Result: a follow-up migration only.
+- Kept from D: schema, mappers, `db()` client, seed script. Extended: new tables + mappers, the rest of
+  db.ts on Supabase, in-memory store removed (doesn't survive Vercel serverless), mock fallback when env
+  vars are missing. Fixed D's pnpm-workspace placeholder (`esbuild: set this to true or false`) that broke
+  `pnpm install` (and would break Vercel).
+- Verified: scripts/simulate-class.mjs (2 students, wrong→right and wrong×2) against a prod build →
+  rows in students/attempts/hints, /api/dashboard shows both (on_track / support), rejoin by name reuses
+  the row, unknown session → 404. Classify is still a stub → TODO in /api/attempts.

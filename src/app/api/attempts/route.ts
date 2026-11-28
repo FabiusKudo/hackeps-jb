@@ -8,7 +8,7 @@ const Body = z.object({
   exerciseId: z.string().min(1),
   studentId: z.string().min(1),
   sessionCode: z.string().min(1),
-  answer: z.unknown(),
+  answer: z.unknown().refine((v) => v !== undefined && v !== null, "answer is required"),
   studentName: z.string().trim().min(1).max(60).optional(), // display name for the dashboard
 });
 
@@ -43,5 +43,10 @@ export async function POST(request: Request) {
     },
     studentName,
   );
+
+  // TODO(classify): /api/classify is still a stub. Once a real classifyAttempt(exercise, attempt) exists in
+  // src/lib/ai, call it here for wrong attempts and persist the tag with setAttemptMisconception(attempt.id, tag)
+  // (best-effort: never fail the submission because classification failed).
+
   return Response.json(attempt, { status: 201 });
 }
