@@ -98,6 +98,7 @@ export default function PlayClient({ sessionCode }: { sessionCode: string }) {
           key={PARSONS_EXERCISE.id}
           exercise={PARSONS_EXERCISE}
           studentId={studentId}
+          studentName={studentName}
           sessionCode={sessionCode}
           onComplete={() => setCompleted(true)}
         />

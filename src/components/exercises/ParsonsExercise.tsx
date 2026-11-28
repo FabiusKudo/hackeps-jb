@@ -19,14 +19,14 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import type { Exercise, Hint } from "@/lib/types";
-import { submitAttempt } from "@/lib/db";
+import type { Attempt, Exercise, Hint } from "@/lib/types";
 
 // ── types ────────────────────────────────────────────────────────────────────
 
 interface Props {
   exercise: Exercise;
   studentId: string;
+  studentName?: string; // shown on the teacher dashboard
   sessionCode: string;
   onComplete?: (correct: boolean) => void;
 }
@@ -117,6 +117,7 @@ function SortableLine({
 export default function ParsonsExercise({
   exercise,
   studentId,
+  studentName,
   sessionCode,
   onComplete,
 }: Props) {
@@ -125,7 +126,6 @@ export default function ParsonsExercise({
   const [hint, setHint] = useState<Hint | null>(null);
   const [hintLevel, setHintLevel] = useState<1 | 2 | 3>(1);
   const [hintLoading, setHintLoading] = useState(false);
-  const [hintsUsed, setHintsUsed] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const submitLock = useRef(false);
 
@@ -159,24 +159,27 @@ export default function ParsonsExercise({
     setSubmitting(true);
 
     const answer = items.map((i) => i.index); // student's order as original indices
-    const correct = answer.every((v, i) => v === i); // correct iff 0,1,2,...
+    let correct = answer.every((v, i) => v === i); // local check, used only if the server is unreachable
+
+    // The server grades and records the attempt (and its hintsUsed), so the teacher dashboard sees it.
+    try {
+      const res = await fetch("/api/attempts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ exerciseId: exercise.id, studentId, studentName, sessionCode, answer }),
+      });
+      if (res.ok) correct = ((await res.json()) as Attempt).correct;
+    } catch {
+      /* offline: keep the local result so the student isn't blocked */
+    }
 
     setStatus(correct ? "correct" : "wrong");
-
-    await submitAttempt({
-      exerciseId: exercise.id,
-      studentId,
-      sessionCode,
-      answer,
-      correct,
-      hintsUsed,
-    }).catch(() => {/* best-effort */});
 
     setSubmitting(false);
     submitLock.current = false;
 
     if (correct) onComplete?.(true);
-  }, [items, exercise.id, studentId, sessionCode, hintsUsed, submitting, onComplete]);
+  }, [items, exercise.id, studentId, studentName, sessionCode, submitting, onComplete]);
 
   const handleHint = useCallback(async () => {
     if (hintLoading) return;
@@ -194,13 +197,9 @@ export default function ParsonsExercise({
       if (!res.ok) throw new Error("hint failed");
       const data: Hint = await res.json();
       setHint(data);
-      setHintLevel(data.level);
-      // Server is the source of truth for hintsUsed ("explain" replies on a correct answer don't count).
-      const serverCount = res.headers.get("x-hints-used");
-      setHintsUsed((n) => (serverCount !== null ? Number(serverCount) : n + 1));
+      setHintLevel(data.level); // hintsUsed is counted server-side and stored with each attempt
     } catch {
       setHint({ level: hintLevel, text: "Think about which line should run first. What needs to exist before we can use it?" });
-      setHintsUsed((n) => n + 1);
     } finally {
       setHintLoading(false);
     }
@@ -287,7 +286,6 @@ export default function ParsonsExercise({
             setItems(makeItems(exercise.lines));
             setStatus("idle");
             setHint(null);
-            // hintsUsed is not reset: the server keeps counting hints for this exercise.
           }}
           className="w-full rounded-lg border border-neutral-200 dark:border-neutral-700 px-4 py-2.5 text-sm font-medium hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors"
         >

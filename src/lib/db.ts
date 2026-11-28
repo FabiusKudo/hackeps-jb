@@ -31,6 +31,8 @@ type Store = {
   hintSeed: Map<string, number>; // hints used before this server started (from mock attempts)
   hints: HintEvent[];
   diagnoses: Map<string, StudentDiagnosis>; // latest per session|student
+  attempts: Attempt[]; // submitted since server start (on top of mockAttempts)
+  studentNames: Map<string, string>; // studentId -> display name, for students who joined live
 };
 
 const key = (...parts: string[]) => parts.join("|");
@@ -42,7 +44,7 @@ function seedStore(): Store {
     hintSeed.set(k, Math.max(hintSeed.get(k) ?? 0, a.hintsUsed));
   }
   const diagnoses = new Map(mockDiagnoses.map((d) => [key(d.sessionCode, d.studentId), d]));
-  return { hintSeed, hints: [], diagnoses };
+  return { hintSeed, hints: [], diagnoses, attempts: [], studentNames: new Map() };
 }
 
 const g = globalThis as typeof globalThis & { __mockStore?: Store };
@@ -50,9 +52,14 @@ const store = (g.__mockStore ??= seedStore());
 
 export type Student = { id: string; name: string };
 
+const allAttempts = () => [...mockAttempts, ...store.attempts];
+
 export async function getStudents(sessionCode: string): Promise<Student[]> {
-  const ids = new Set(mockAttempts.filter((a) => a.sessionCode === sessionCode).map((a) => a.studentId));
-  return mockStudents.filter((s) => ids.has(s.id));
+  const ids = new Set(allAttempts().filter((a) => a.sessionCode === sessionCode).map((a) => a.studentId));
+  return [...ids].map((id) => ({
+    id,
+    name: mockStudents.find((s) => s.id === id)?.name ?? store.studentNames.get(id) ?? id,
+  }));
 }
 
 export async function getExercises(): Promise<Exercise[]> {
@@ -64,28 +71,28 @@ export async function getExercise(id: string): Promise<Exercise | undefined> {
 }
 
 export async function getAttempts(sessionCode: string): Promise<Attempt[]> {
-  return mockAttempts.filter((a) => a.sessionCode === sessionCode);
+  return allAttempts().filter((a) => a.sessionCode === sessionCode);
 }
 
 // Full history for one student, oldest first.
 export async function getStudentAttempts(sessionCode: string, studentId: string): Promise<Attempt[]> {
-  return mockAttempts
+  return allAttempts()
     .filter((a) => a.sessionCode === sessionCode && a.studentId === studentId)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
-// In-memory store for new attempts (mock); swap to Supabase insert later.
-const _newAttempts: Attempt[] = [];
-
+// Server-only: called from /api/attempts (mock store; swap to a Supabase insert later).
 export async function submitAttempt(
   attempt: Omit<Attempt, "id" | "createdAt">,
+  studentName?: string,
 ): Promise<Attempt> {
   const saved: Attempt = {
     ...attempt,
-    id: `att-new-${Date.now()}`,
+    id: `att-new-${crypto.randomUUID()}`,
     createdAt: new Date().toISOString(),
   };
-  _newAttempts.push(saved);
+  store.attempts.push(saved);
+  if (studentName) store.studentNames.set(attempt.studentId, studentName);
   return saved;
 }
 
