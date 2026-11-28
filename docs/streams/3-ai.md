@@ -36,7 +36,7 @@ pedagogical design (criterion 3).
 - Eval passes; `pnpm lint && pnpm build` pass.
 
 ## Log
-- Status: phases 1–3 done (classify, refreshInsights loop, generateExercises)
+- Status: phases 1–4 done (classify, refreshInsights loop, generateExercises, hint quality)
 ### Done
 - **P1 classifyAttempt** — `src/lib/ai/misconceptions.ts` (fixed 13-tag taxonomy incl. all mock tags),
   `src/lib/ai/classify.ts` (rule-based `guessMisconception` per kind → short structured-output call that
@@ -73,8 +73,14 @@ pedagogical design (criterion 3).
   Verified with real model: 2 drafts per kind all valid (find_bug variants of find_max with bugLine 2,
   aliasing predict_output with correct expected output). First prompt made parsons use `x - x` tricks to
   force a unique order — rejected, prompt changed to "small function, no artificial tricks"; re-run clean.
+- **P4 hint quality** — confirmed in code: level derived server-side from hints already used (client
+  `level` stripped), latest diagnosis injected as a secret aim, `checkHint` guard with up to 3 retries
+  (rejection reasons fed back) then a safe fallback, `NO_SOLUTION_RULE` in HINT/EXPLAIN prompts.
+  Added `resolveLanguage` in hints.ts (`ca`/`ca-ES`/`Català` → Catalan, `es`/`Español` → Spanish, …,
+  unknown names pass through), es/ca fallback + explain texts, and `/api/hint` falls back to
+  `Accept-Language` when the body has no `language`. Live behaviour is checked by the P5 eval.
 ### Next
-- P4 hint quality check (diagnosis + level + guard + language).
+- P5 `scripts/eval-hints.ts` + `pnpm eval:hints`.
 ### Requests for other streams
 - **Stream 2 (dashboard)**: `insights.options` may hold 2–3 new suggestions **plus** previously accepted
   options appended at the end (so accepted cards don't vanish on refresh). Render accepted ones as such.
