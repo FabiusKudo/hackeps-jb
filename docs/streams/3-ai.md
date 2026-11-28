@@ -36,7 +36,7 @@ pedagogical design (criterion 3).
 - Eval passes; `pnpm lint && pnpm build` pass.
 
 ## Log
-- Status: phase 1 done (classify)
+- Status: phases 1–2 done (classify, refreshInsights loop)
 ### Done
 - **P1 classifyAttempt** — `src/lib/ai/misconceptions.ts` (fixed 13-tag taxonomy incl. all mock tags),
   `src/lib/ai/classify.ts` (rule-based `guessMisconception` per kind → short structured-output call that
@@ -45,7 +45,30 @@ pedagogical design (criterion 3).
   `/api/classify` is now real: `{exerciseId, answer}` → `{correct, misconception?, evidence?}`.
   Verified: rule-based guess matches 8/9 hand tags on mock wrong attempts (no OpenAI).
   `describeAnswer` in hints.ts is now exported.
+- **P2 refreshInsights** — `src/lib/ai/insights.ts`: throttle per contract + in-flight dedupe + *trailing
+  refresh* (if attempts changed inside the 30s window, the first caller waits out the window then runs, so
+  the last attempts of a burst aren't dropped). Pipeline: classify untagged wrong attempts (max 20/run,
+  concurrency 4, persisted via `setAttemptMisconception` + in-memory overlay for mock mode) → re-diagnose
+  only students whose last attempt is newer than their diagnosis or got a new tag → `findClassPatterns`
+  with diagnoses + decisions → `saveInsights`. `getLastRunMeta(code)` → what ran (debug headers).
+  `diagnose.ts`: optional preloaded ctx, previous diagnosis fed back as memory ("confirm/revise/drop"),
+  `heuristicDiagnosis` fallback (also saved). `patterns.ts`: context-aware; options get stable ids
+  (reframe/warm-up keyed by misconception, pairing/check-in by targets, `optionId(o, misconception?)`);
+  `finalizeOptions` drops dismissed ids, carries accepted options forward (appended after new ones),
+  guarantees ≥1 reframe/warm-up and ≥1 pairing when possible, 2–3 new suggestions from a ranked baseline
+  candidate list. Prompt gets diagnoses + dismissed/accepted decisions.
+  Routes: `/api/insights/refresh` adds `x-insights-ran|classified|rediagnosed|patterns-source|ms`;
+  `/api/patterns` = thin wrapper over refreshInsights; `/api/diagnose` hardened (400/500).
+  Verified: mock mode `refreshInsights('DEMO42',{force:true})` → 6 patterns, 3 options (reframe, warm-up,
+  pairing Ana+Pau), 5 diagnoses with evidence; 2nd call returns same cached object in 0 ms. Real model run
+  (Supabase vars blanked): 4 merged clusters, 3 options citing attempt ids, ~14 s. Memory check: accepting
+  the reframe + dismissing the pairing → next run proposes warm-up, check-in Pau, pairing Ana+Marc, and
+  carries the accepted reframe.
 ### Next
-- P2 refreshInsights core loop.
+- P3 generateExercises.
 ### Requests for other streams
+- **Stream 2 (dashboard)**: `insights.options` may hold 2–3 new suggestions **plus** previously accepted
+  options appended at the end (so accepted cards don't vanish on refresh). Render accepted ones as such.
+- **Stream 4 (data)**: in mock mode `getOptionDecisions` returns `[]`, so decision memory only works with
+  Supabase. If `decideOption` keeps mock decisions in memory, please make `getOptionDecisions` read them too.
 ### Needs a human
