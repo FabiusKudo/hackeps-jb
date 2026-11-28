@@ -36,8 +36,20 @@ Judging focus: it actually runs (criterion 1), process (criterion 5), presentati
 - `pnpm lint && pnpm build` pass.
 
 ## Log
-- Status: not started
+- Status: phases 1–2 done
 ### Done
+- **P1 Schema** — `supabase/migrations/20261128200000_insights_session_exercises.sql` (timestamp name to keep
+  CLI order after the existing migrations, instead of `002_*`): `sessions.exercise_ids text[]`, `insights`
+  table (session_code pk, data jsonb, based_on_attempt_count, updated_at), index on option_decisions,
+  demo exercise `ex-findbug-count-tens` (`count == count + 1`, assign_vs_compare), DEMO42 exercise order.
+- **P2 db.ts** — `getSession`/`createSession`/`addExerciseToSession`/`saveInsights`/`getInsights` now hit
+  Supabase. No in-memory state when Supabase is configured and migrated. If the migration hasn't run
+  (PG 42P01/42703, PostgREST PGRST204/205) they warn once and fall back (insights in memory; sessions
+  without a list play every library exercise). Mock mode (no env vars) unchanged. `createSession`
+  retries on join-code collision.
 ### Next
+- P3 routes: uniform error format (400 `{error, details}`, 404, 500 generic), code upper-casing, try/catch.
 ### Requests for other streams
 ### Needs a human
+- Run `supabase/migrations/20261128200000_insights_session_exercises.sql` in the Supabase SQL editor
+  (idempotent). Until then insights aren't shared across Vercel instances.

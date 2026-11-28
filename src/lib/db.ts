@@ -152,8 +152,9 @@ export async function getExercise(id: string): Promise<Exercise | undefined> {
 
 // ---- Sessions (contract) ----
 
-// STUB(owner: stream 4): in-memory store for things that have no table yet (sessions.exercise_ids, insights,
-// mock-mode sessions/exercises). Lost on restart and NOT shared between Vercel instances — replace with Supabase.
+// Mock mode only (no Supabase env vars): sessions, approved exercises and insights live in memory.
+// Also the fallback when migration 20261128200000 (insights table, sessions.exercise_ids) hasn't run yet.
+// With Supabase configured and migrated, nothing here is used: every Vercel instance reads the same rows.
 type Mem = {
   sessions: Map<string, Session>;
   exercises: Map<string, Exercise>;
@@ -162,21 +163,28 @@ type Mem = {
 const g = globalThis as typeof globalThis & { __stubMem?: Mem };
 const mem: Mem = (g.__stubMem ??= { sessions: new Map(), exercises: new Map(), insights: new Map() });
 
+// Postgres / PostgREST "that table or column doesn't exist" → the newest migration hasn't been run.
+const MISSING_SCHEMA = new Set(["42P01", "42703", "PGRST204", "PGRST205"]);
+const warned = new Set<string>();
+function isMissingSchema(op: string, error: { code?: string; message: string }): boolean {
+  if (!error.code || !MISSING_SCHEMA.has(error.code)) return false;
+  if (!warned.has(op)) {
+    warned.add(op);
+    console.warn(`[db] ${op}: ${error.message} — run supabase/migrations/20261128200000_*.sql. Using fallback.`);
+  }
+  return true;
+}
+
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O/1/I
 const newCode = () => Array.from({ length: 6 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join("");
 
-export async function getSession(code: string): Promise<Session | null> {
-  const c = code.toUpperCase();
-  const cached = mem.sessions.get(c);
-  if (cached) return cached;
-  const sb = db();
-  if (!sb) return c === mockSession.code ? mockSession : null;
-  const { data, error } = await sb.from("sessions").select("code, title, created_at").eq("code", c).maybeSingle();
-  if (error) fail("getSession", error);
-  if (!data) return null;
-  const row = data as { code: string; title: string | null; created_at: string };
-  // STUB(owner: stream 4): no sessions.exercise_ids column yet → every exercise in the library, in id order.
-  const exerciseIds = (await getExercises()).map((e) => e.id);
+type SessionRow = { code: string; title: string | null; created_at: string; exercise_ids?: string[] | null };
+
+async function sessionFromRow(row: SessionRow): Promise<Session> {
+  // Sessions without a stored list (created before the migration) play every library exercise.
+  const exerciseIds = row.exercise_ids?.length
+    ? row.exercise_ids
+    : (mem.sessions.get(row.code)?.exerciseIds ?? (await getExercises()).map((e) => e.id));
   return {
     code: row.code,
     ...(row.title ? { title: row.title } : {}),
@@ -185,35 +193,67 @@ export async function getSession(code: string): Promise<Session | null> {
   };
 }
 
-export async function createSession(input: { title: string; exerciseIds: string[] }): Promise<Session> {
-  const session: Session = {
-    code: newCode(),
-    title: input.title,
-    exerciseIds: input.exerciseIds,
-    createdAt: new Date().toISOString(),
-  };
+export async function getSession(code: string): Promise<Session | null> {
+  const c = code.trim().toUpperCase();
   const sb = db();
-  if (sb) {
-    const { error } = await sb.from("sessions").insert({ code: session.code, title: session.title });
-    if (error) fail("createSession", error);
+  if (!sb) return mem.sessions.get(c) ?? (c === mockSession.code ? mockSession : null);
+
+  let res = await sb.from("sessions").select("code, title, created_at, exercise_ids").eq("code", c).maybeSingle();
+  if (res.error && isMissingSchema("getSession", res.error)) {
+    res = await sb.from("sessions").select("code, title, created_at").eq("code", c).maybeSingle();
   }
-  mem.sessions.set(session.code, session); // STUB(owner: stream 4): exerciseIds only kept in memory
-  return session;
+  if (res.error) fail("getSession", res.error);
+  return res.data ? sessionFromRow(res.data as SessionRow) : null;
 }
 
-// Saves a teacher-approved exercise (e.g. an AI draft) and appends it to the session.
-export async function addExerciseToSession(code: string, exercise: Exercise): Promise<Exercise> {
+export async function createSession(input: { title: string; exerciseIds: string[] }): Promise<Session> {
   const sb = db();
-  if (sb) {
+  for (let tries = 0; tries < 5; tries++) {
+    const session: Session = {
+      code: newCode(),
+      title: input.title,
+      exerciseIds: input.exerciseIds,
+      createdAt: new Date().toISOString(),
+    };
+    if (!sb) {
+      if (mem.sessions.has(session.code)) continue;
+      mem.sessions.set(session.code, session);
+      return session;
+    }
+    const row = { code: session.code, title: session.title, created_at: session.createdAt };
+    let { error } = await sb.from("sessions").insert({ ...row, exercise_ids: session.exerciseIds });
+    if (error && isMissingSchema("createSession", error)) {
+      ({ error } = await sb.from("sessions").insert(row));
+      if (!error) mem.sessions.set(session.code, session); // best effort until the column exists
+    }
+    if (error?.code === "23505") continue; // join code already taken: draw another
+    if (error) fail("createSession", error);
+    return session;
+  }
+  throw new Error("db.createSession: could not find a free join code");
+}
+
+// Saves a teacher-approved exercise (e.g. an AI draft) and appends it to the session's list.
+export async function addExerciseToSession(code: string, exercise: Exercise): Promise<Exercise> {
+  const c = code.trim().toUpperCase();
+  const before = await getSession(c); // effective list BEFORE the new exercise exists in the library
+  const sb = db();
+  if (!sb) {
+    mem.exercises.set(exercise.id, exercise);
+  } else {
     const { error } = await sb.from("exercises").upsert(exerciseToRow(exercise), { onConflict: "id" });
     if (error) fail("addExerciseToSession", error);
-  } else {
-    mem.exercises.set(exercise.id, exercise);
   }
-  const session = await getSession(code);
-  if (session && !session.exerciseIds.includes(exercise.id)) {
-    mem.sessions.set(session.code, { ...session, exerciseIds: [...session.exerciseIds, exercise.id] }); // STUB(owner: stream 4)
+  if (!before || before.exerciseIds.includes(exercise.id)) return exercise;
+
+  const next: Session = { ...before, exerciseIds: [...before.exerciseIds, exercise.id] };
+  if (!sb) {
+    mem.sessions.set(c, next);
+    return exercise;
   }
+  const { error } = await sb.from("sessions").update({ exercise_ids: next.exerciseIds }).eq("code", c);
+  if (error && isMissingSchema("addExerciseToSession", error)) mem.sessions.set(c, next);
+  else if (error) fail("addExerciseToSession", error);
   return exercise;
 }
 
@@ -228,13 +268,35 @@ export async function getSessionExercises(code: string): Promise<Exercise[]> {
 
 // ---- AI insights cache (contract) ----
 
-// STUB(owner: stream 4): in memory until the `insights` table exists.
+// One row per session, overwritten by every refreshInsights() run. The dashboard reads only this.
 export async function saveInsights(insights: SessionInsights): Promise<void> {
-  mem.insights.set(insights.sessionCode.toUpperCase(), insights);
+  const c = insights.sessionCode.toUpperCase();
+  const sb = db();
+  if (sb) {
+    const { error } = await sb.from("insights").upsert(
+      {
+        session_code: c,
+        data: insights,
+        based_on_attempt_count: insights.basedOnAttemptCount,
+        updated_at: insights.updatedAt,
+      },
+      { onConflict: "session_code" },
+    );
+    if (!error) return;
+    if (!isMissingSchema("saveInsights", error)) fail("saveInsights", error);
+  }
+  mem.insights.set(c, insights);
 }
 
 export async function getInsights(code: string): Promise<SessionInsights | null> {
-  return mem.insights.get(code.toUpperCase()) ?? null;
+  const c = code.trim().toUpperCase();
+  const sb = db();
+  if (sb) {
+    const { data, error } = await sb.from("insights").select("data").eq("session_code", c).maybeSingle();
+    if (!error) return data ? ((data as { data: SessionInsights }).data ?? null) : null;
+    if (!isMissingSchema("getInsights", error)) fail("getInsights", error);
+  }
+  return mem.insights.get(c) ?? null;
 }
 
 export async function getAttemptCount(code: string): Promise<number> {
