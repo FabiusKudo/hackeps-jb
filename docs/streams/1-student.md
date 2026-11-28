@@ -33,8 +33,22 @@ teaches. Judging focus: UX & clarity of feedback (criterion 2), real end-to-end 
 - `pnpm lint && pnpm build` pass.
 
 ## Log
-- Status: not started
+- Status: all phases complete — lint clean, build errors are pre-existing in other streams' files
+
 ### Done
+- **Phase 1** (Grading): `gradeAttempt` fully implemented with kid-friendly `detail` messages for all 3 kinds (parsons/find_bug/predict_output). `scripts/test-grading.ts` — 14/14 tests pass. Files: `src/lib/grading.ts`, `scripts/test-grading.ts`.
+- **Phase 2** (Exercises): `FindBugExercise.tsx` (tap a line, optional reason, hint dots, explain-why after correct) and `PredictOutputExercise.tsx` (textarea, hint dots, explain-why). Both submit via `POST /api/attempts`, both have local fallback if server unreachable. Files: `src/components/exercises/FindBugExercise.tsx`, `src/components/exercises/PredictOutputExercise.tsx`.
+- **Phase 3** (Session flow): Full `PlayClient.tsx` rewrite — NameEntry → load session from `GET /api/sessions/[code]` (falls back to mocks) → progress bar → exercise list with next/prev nav → finished screen. `studentId`/`name` persisted to localStorage with try/catch. `page.tsx` fixed (removed undefined `PageProps<>` generic, now uses `Promise<{sessionCode}>` directly). Files: `src/app/(student)/play/[sessionCode]/PlayClient.tsx`, `src/app/(student)/play/[sessionCode]/page.tsx`.
+- **Phase 4** (Hints & feedback): Hint level dots (3 filled/empty circles + "Hint N of 3") in all 3 exercise components. Language selector (English / Español / Català) in top bar, passed as `language` to `/api/hint`. Explain-why question shown after correct (from `/api/hint mode=explain`, fallback text). Answer submitted as `explanation` field.
+- **Phase 5** (Polish): Mobile-first max-w-md layout, large tap targets (py-3), loading spinner, empty-session state, aria roles (`progressbar`, `listbox`, `option`, `group`), `role="alert"` on errors.
+
 ### Next
+All phases done.
+
 ### Requests for other streams
+- **Stream 2 (teacher)**: `src/app/(teacher)/teacher/page.tsx` has `PageProps<"/teacher">` TS error (same undefined type). Should fix like stream 1 did for `page.tsx`.
+- **Stream 4 (API)**: `src/app/api/sessions/[code]/route.ts` and `src/app/api/sessions/[code]/exercises/route.ts` have `RouteProps` TS errors — same pattern, params type needs updating.
+
 ### Needs a human
+- Verify on a real 375px device that tap targets are large enough and drag (Parsons) works with touch.
+- Confirm `/api/sessions/[code]` returns `{session, exercises}` shape (stream 4 owner: check CONTRACTS.md).
