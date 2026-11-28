@@ -5,6 +5,7 @@ import { isCorrect } from "@/lib/grade";
 import type { Hint } from "@/lib/types";
 
 // Level is NOT taken from the client: it's derived from how many hints this student already used here.
+// Unknown keys (e.g. a stale `level`) are stripped, not rejected.
 const Body = z.object({
   exerciseId: z.string().min(1),
   studentId: z.string().min(1),
@@ -14,8 +15,19 @@ const Body = z.object({
 });
 
 export async function POST(request: Request) {
-  const body = Body.safeParse(await request.json().catch(() => null));
-  if (!body.success) return Response.json({ error: "invalid body" }, { status: 400 });
+  let json: unknown;
+  try {
+    json = await request.json();
+  } catch {
+    return Response.json({ error: "invalid JSON body" }, { status: 400 });
+  }
+  const body = Body.safeParse(json);
+  if (!body.success) {
+    return Response.json(
+      { error: "invalid body", details: z.flattenError(body.error), issues: body.error.issues },
+      { status: 400 },
+    );
+  }
   const { exerciseId, studentId, sessionCode, answer, language } = body.data;
 
   const exercise = await getExercise(exerciseId);
