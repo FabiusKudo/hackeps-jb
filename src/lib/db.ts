@@ -4,10 +4,49 @@ import type {
   DashboardOption,
   DashboardSnapshot,
   Exercise,
+  Hint,
   PatternSummary,
+  StudentDiagnosis,
   StudentSummary,
 } from "@/lib/types";
-import { mockAttempts, mockDashboardOptions, mockExercises, mockStudents, mockStudentSummaries } from "@/mocks";
+import {
+  mockAttempts,
+  mockDashboardOptions,
+  mockDiagnoses,
+  mockExercises,
+  mockStudents,
+  mockStudentSummaries,
+} from "@/mocks";
+
+// ---- Mutable mock store (in-memory, per server process; resets on restart) ----
+// Kept on globalThis so every route bundle (and dev hot reload) shares one instance.
+export type HintEvent = Hint & {
+  sessionCode: string;
+  studentId: string;
+  exerciseId: string;
+  createdAt: string;
+};
+
+type Store = {
+  hintSeed: Map<string, number>; // hints used before this server started (from mock attempts)
+  hints: HintEvent[];
+  diagnoses: Map<string, StudentDiagnosis>; // latest per session|student
+};
+
+const key = (...parts: string[]) => parts.join("|");
+
+function seedStore(): Store {
+  const hintSeed = new Map<string, number>();
+  for (const a of mockAttempts) {
+    const k = key(a.sessionCode, a.studentId, a.exerciseId);
+    hintSeed.set(k, Math.max(hintSeed.get(k) ?? 0, a.hintsUsed));
+  }
+  const diagnoses = new Map(mockDiagnoses.map((d) => [key(d.sessionCode, d.studentId), d]));
+  return { hintSeed, hints: [], diagnoses };
+}
+
+const g = globalThis as typeof globalThis & { __mockStore?: Store };
+const store = (g.__mockStore ??= seedStore());
 
 export type Student = { id: string; name: string };
 
@@ -124,4 +163,35 @@ export async function getDashboard(sessionCode: string): Promise<DashboardSnapsh
     getDashboardOptions(sessionCode),
   ]);
   return { sessionCode, diagnoses, patterns, options, generatedAt: new Date().toISOString() };
+}
+
+// ---- Hints ----
+
+// Hints given to this student on this exercise, oldest first (only those recorded since server start).
+export async function getHintEvents(sessionCode: string, studentId: string, exerciseId: string): Promise<HintEvent[]> {
+  return store.hints.filter(
+    (h) => h.sessionCode === sessionCode && h.studentId === studentId && h.exerciseId === exerciseId,
+  );
+}
+
+// Total hints used by this student on this exercise (what attempts/dashboard show as hintsUsed).
+export async function getHintsUsed(sessionCode: string, studentId: string, exerciseId: string): Promise<number> {
+  const seeded = store.hintSeed.get(key(sessionCode, studentId, exerciseId)) ?? 0;
+  return seeded + (await getHintEvents(sessionCode, studentId, exerciseId)).length;
+}
+
+// Records a delivered hint; returns the new hintsUsed total.
+export async function recordHint(event: Omit<HintEvent, "createdAt">): Promise<number> {
+  store.hints.push({ ...event, createdAt: new Date().toISOString() });
+  return getHintsUsed(event.sessionCode, event.studentId, event.exerciseId);
+}
+
+// ---- Diagnoses ----
+
+export async function getLatestDiagnosis(sessionCode: string, studentId: string): Promise<StudentDiagnosis | undefined> {
+  return store.diagnoses.get(key(sessionCode, studentId));
+}
+
+export async function saveDiagnosis(diagnosis: StudentDiagnosis): Promise<void> {
+  store.diagnoses.set(key(diagnosis.sessionCode, diagnosis.studentId), diagnosis);
 }
