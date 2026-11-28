@@ -8,9 +8,9 @@ teacher dashboard shows that student and attempt within about 5 s, **on the Verc
 - [ ] Supabase SQL editor: run `supabase/migrations/20261128164906_init.sql` and `20261128170300_grants.sql`
       (already applied on the team project), then `20261128190000_sessions_students_hints_diagnoses.sql`.
       All of them are safe to re-run.
-- [ ] Optional: `pnpm seed` loads the 15 mock attempts (Ana, Marc, Laia, Pau, Nora) so the dashboard isn't empty.
+- [ ] Optional: `pnpm seed` loads the demo class (7 students, 23 attempts; off_by_one is the top pattern). `pnpm seed --reset` wipes DEMO42 (including live joins) and reloads it between rehearsals.
 - [ ] Vercel → Project → Settings → Environment Variables (Production + Preview):
-      `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `OPENAI_API_KEY`, `OPENAI_MODEL`. Redeploy after adding them.
+      `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (live push to the dashboard), `SUPABASE_SECRET_KEY`, `OPENAI_API_KEY`, `OPENAI_MODEL`. Redeploy after adding them.
 - [ ] Smoke test from a laptop: `node scripts/simulate-class.mjs https://<app>.vercel.app DEMO42` ends with `OK`.
 
 ## Live run (laptop + 2 phones)
