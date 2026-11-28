@@ -41,6 +41,7 @@ import {
   mockDiagnoses,
   mockExercises,
   mockSession,
+  mockSessionInsights,
   mockStudents,
 } from "@/mocks";
 
@@ -162,6 +163,15 @@ type Mem = {
 };
 const g = globalThis as typeof globalThis & { __stubMem?: Mem };
 const mem: Mem = (g.__stubMem ??= { sessions: new Map(), exercises: new Map(), insights: new Map() });
+// Mock mode only: teacher decisions per session (optionId → record), so accept/dismiss survives the next poll
+// and refreshInsights() sees them as memory. With Supabase, option_decisions is the source of truth.
+const gd = globalThis as typeof globalThis & { __stubDecisions?: Map<string, Map<string, OptionDecisionRecord>> };
+const memDecisions = (gd.__stubDecisions ??= new Map());
+function memDecisionsFor(code: string): Map<string, OptionDecisionRecord> {
+  let m = memDecisions.get(code);
+  if (!m) memDecisions.set(code, (m = new Map()));
+  return m;
+}
 
 // Postgres / PostgREST "that table or column doesn't exist" → the newest migration hasn't been run.
 const MISSING_SCHEMA = new Set(["42P01", "42703", "PGRST204", "PGRST205"]);
@@ -296,6 +306,9 @@ export async function getInsights(code: string): Promise<SessionInsights | null>
     if (!error) return data ? ((data as { data: SessionInsights }).data ?? null) : null;
     if (!isMissingSchema("getInsights", error)) fail("getInsights", error);
   }
+  // Mock mode: DEMO42 starts with the cached insights refreshInsights() would produce, so the drawer and
+  // options aren't empty on a fresh server.
+  if (!sb && c === mockSession.code) return mem.insights.get(c) ?? mockSessionInsights;
   return mem.insights.get(c) ?? null;
 }
 
@@ -672,7 +685,7 @@ async function proposedOptions(sessionCode: string): Promise<DashboardOption[]> 
 // Every persisted teacher decision for the session (AI memory: don't re-suggest dismissed, build on accepted).
 export async function getOptionDecisions(sessionCode: string): Promise<OptionDecisionRecord[]> {
   const sb = db();
-  if (!sb) return [];
+  if (!sb) return [...memDecisionsFor(sessionCode).values()];
   const { data, error } = await sb
     .from("option_decisions")
     .select("option_id, status, title, body, edited_by_teacher, decided_at")
@@ -725,6 +738,8 @@ export async function decideOption(
         .eq("session_code", sessionCode)
         .eq("option_id", optionId);
       if (error) fail("decideOption", error);
+    } else {
+      memDecisionsFor(sessionCode).delete(optionId);
     }
     return original;
   }
@@ -752,6 +767,16 @@ export async function decideOption(
       { onConflict: "session_code,option_id" },
     );
     if (error) fail("decideOption", error);
+  } else {
+    memDecisionsFor(sessionCode).set(optionId, {
+      sessionCode,
+      optionId,
+      status: next.status === "accepted" ? "accepted" : "dismissed",
+      title: next.title,
+      body: next.body,
+      editedByTeacher: next.editedByTeacher,
+      decidedAt: next.decidedAt ?? new Date().toISOString(),
+    });
   }
   return { ...current, ...next };
 }

@@ -34,7 +34,18 @@ others' functions even while they're stubs. Each stream's **log is its memory**,
 over with `/stream <n>` when usage runs out (`/handoff`). Each phase ends with `pnpm lint && pnpm build`
 plus acceptance checks before commit + push.
 
-TODO (stream 5): what conflicted at integration and how it was resolved.
+**How integration went (stream 5, 2026-11-28).** Merged 4 → 3 → 1 → 2 into `integration`. The only
+textual conflict in four PRs was `package.json` `scripts` (stream 4's `seed:demo`/`reset:demo` vs stream 3's
+`eval:hints`), so we kept all three. File ownership meant no code conflicts at all; lint + build stayed green
+after every merge. The real integration work came from the logs' *Requests for other streams*: streams
+2 and 3 both independently found that mock-mode `getOptionDecisions` returned `[]`, so a dismissed option
+came back on the next poll and the AI had no decision memory offline. Fixed in `db.ts` (in-memory decisions
+in mock mode) + DEMO42 starts with `mockSessionInsights` so the drawer isn't empty on a fresh server.
+End-to-end check on a throwaway session `ITEST` against real Supabase: 2 students join → 4 graded,
+tagged attempts → dashboard shows both within one poll → forced refresh (real model, ~20 s, 4 patterns,
+3 options) → accept with edit survives the poll → dismiss + refresh: dismissed option not re-proposed,
+accepted one carried forward. `ITEST` was then deleted. What the protocol didn't catch: two streams
+raised the same request independently. A shared "known issues" list in CONTRACTS would have saved that.
 
 ## 3. Reviewed / rejected outputs
 
