@@ -36,7 +36,7 @@ Judging focus: it actually runs (criterion 1), process (criterion 5), presentati
 - `pnpm lint && pnpm build` pass.
 
 ## Log
-- Status: phases 1–3 done
+- Status: phases 1–4 done
 ### Done
 - **P1 Schema** — `supabase/migrations/20261128200000_insights_session_exercises.sql` (timestamp name to keep
   CLI order after the existing migrations, instead of `002_*`): `sessions.exercise_ids text[]`, `insights`
@@ -56,10 +56,20 @@ Judging focus: it actually runs (criterion 1), process (criterion 5), presentati
   Verified with `pnpm start` against the real Supabase (migration NOT run → fallbacks hit, all OK):
   create session → ordered exercises → join (lower-case code) → 2 attempts graded → approve exercise →
   appended → dashboard shows the student, 2 recent attempts, insights cache.
+- **P4 Demo data** — `scripts/seed-demo-data.ts` (pure: 20 students, 4 exercises incl. new
+  `ex-findbug-count-tens`, 79 attempts over the last 25 min, 9 diagnoses, cached insights with 3
+  options whose ids follow stream 3's `optionId()`), `scripts/seed-demo.ts` (`pnpm seed:demo [--code X]`:
+  reset + insert; `--code` = rehearsal copy with prefixed ids), `scripts/reset-demo.ts`
+  (`pnpm reset:demo [--code X] [--drop]`). Patterns: off_by_one×7, assign_vs_compare×5,
+  copy_vs_reference×5 (stream 3's taxonomy name for "list_aliasing"). Builder throws if a tagged answer
+  grades correct (or vice versa). Verified: seeded `S4TEST` on real Supabase → dashboard 20 cards
+  (9 support / 7 on_track / 4 challenge), 3 patterns, then removed it. Test session `ZCKYGM` removed.
+  Old `scripts/seed.ts` / `demo-class.ts` left as-is (`pnpm seed`); `seed:demo` supersedes them.
 ### Next
-- P4 `scripts/seed-demo.ts` + `scripts/reset-demo.ts`, `pnpm seed:demo` / `pnpm reset:demo`.
-- Delete test session `ZCKYGM` + exercise `ex-s4-test` (created while verifying P3).
+- P5 story: `docs/demo-checklist.md`, `README.md`, `PROCESS.md` skeleton, `docs/pitch.md`.
 ### Requests for other streams
 ### Needs a human
 - Run `supabase/migrations/20261128200000_insights_session_exercises.sql` in the Supabase SQL editor
   (idempotent). Until then insights aren't shared across Vercel instances.
+- `pnpm seed:demo` on DEMO42 was NOT run: it wipes DEMO42's live rows in the shared DB. Run it (after the
+  migration) right before the demo / when the team agrees.
