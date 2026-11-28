@@ -1,4 +1,4 @@
-import type { StudentDiagnosis, StudentStatus } from "@/lib/types";
+import type { StudentSummary, StudentStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { humanize, STATUS_META } from "./format";
 
@@ -8,7 +8,7 @@ export function StudentGrid({
   diagnoses,
   highlighted,
 }: {
-  diagnoses: StudentDiagnosis[];
+  diagnoses: StudentSummary[];
   highlighted: Set<string> | null;
 }) {
   const sorted = [...diagnoses].sort(

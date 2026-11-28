@@ -30,12 +30,40 @@ export interface Hint {
   text: string;
 }
 
-// ── Teacher dashboard ────────────────────────────────────────────────────────
+export interface StudentDiagnosis {
+  studentId: string;
+  sessionCode: string;
+  hypothesis: string; // e.g. "treats = as comparison"
+  evidence: string[]; // attempt ids / short quotes
+  confidence: "low" | "medium" | "high";
+  needs: "support" | "challenge" | "on_track";
+  updatedAt: string;
+}
+
+export interface ClassPattern {
+  sessionCode: string;
+  misconception: string;
+  concept: string;
+  studentIds: string[];
+  exampleAttemptIds: string[];
+}
+
+// Suggestions only — teacher decides.
+export interface TeacherOption {
+  title: string;
+  rationale: string;
+  kind: "reframe" | "warmup_exercise" | "pairing" | "check_in";
+  targetStudentIds?: string[];
+}
+
+// ── Teacher dashboard view types ─────────────────────────────────────────────
+// Read models for the dashboard UI, derived from the contract types above.
+// Named differently on purpose so they don't collide with StudentDiagnosis / ClassPattern / TeacherOption.
 
 // on_track = progressing fine · support = stuck, needs the teacher · challenge = ready for harder work
-export type StudentStatus = "on_track" | "support" | "challenge";
+export type StudentStatus = StudentDiagnosis["needs"];
 
-export interface StudentDiagnosis {
+export interface StudentSummary {
   studentId: string;
   name: string;
   sessionCode: string;
@@ -48,7 +76,7 @@ export interface StudentDiagnosis {
   updatedAt: string;
 }
 
-export interface ClassPattern {
+export interface PatternSummary {
   misconception: string; // e.g. "off_by_one"
   concept: string; // concept of the exercise(s) where it appeared
   count: number; // number of attempts tagged with it
@@ -56,15 +84,15 @@ export interface ClassPattern {
   exampleAttempt: Attempt;
 }
 
-export type TeacherOptionKind = "reexplain" | "small_group" | "assign_exercise" | "extension";
+export type DashboardOptionKind = "reexplain" | "small_group" | "assign_exercise" | "extension";
 
 // Proposed by the AI; only the teacher changes `status`. Never auto-applied.
 export type TeacherOptionStatus = "proposed" | "accepted" | "dismissed";
 
-export interface TeacherOption {
+export interface DashboardOption {
   id: string;
   sessionCode: string;
-  kind: TeacherOptionKind;
+  kind: DashboardOptionKind;
   title: string;
   body: string;
   misconception?: string;
@@ -76,8 +104,8 @@ export interface TeacherOption {
 
 export interface DashboardSnapshot {
   sessionCode: string;
-  diagnoses: StudentDiagnosis[];
-  patterns: ClassPattern[];
-  options: TeacherOption[];
+  diagnoses: StudentSummary[];
+  patterns: PatternSummary[];
+  options: DashboardOption[];
   generatedAt: string;
 }

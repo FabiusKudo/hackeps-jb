@@ -3,11 +3,11 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { OptionDecision } from "@/lib/db";
-import type { TeacherOption, TeacherOptionKind } from "@/lib/types";
+import type { DashboardOption, DashboardOptionKind } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { humanize } from "./format";
 
-const KIND_LABEL: Record<TeacherOptionKind, string> = {
+const KIND_LABEL: Record<DashboardOptionKind, string> = {
   reexplain: "Re-explain",
   small_group: "Small group",
   assign_exercise: "Assign exercise",
@@ -21,7 +21,7 @@ export function TeacherOptionsPanel({
   names,
   onDecide,
 }: {
-  options: TeacherOption[];
+  options: DashboardOption[];
   names: Map<string, string>;
   onDecide: Decide;
 }) {
@@ -71,7 +71,7 @@ function OptionCard({
   names,
   onDecide,
 }: {
-  option: TeacherOption;
+  option: DashboardOption;
   names: Map<string, string>;
   onDecide: Decide;
 }) {

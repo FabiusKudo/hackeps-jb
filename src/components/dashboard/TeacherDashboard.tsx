@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { OptionDecision } from "@/lib/db";
-import type { DashboardSnapshot, Exercise, TeacherOption } from "@/lib/types";
+import type { DashboardSnapshot, Exercise, DashboardOption } from "@/lib/types";
 import { ClassPatternsPanel } from "./ClassPatternsPanel";
 import { StudentGrid } from "./StudentGrid";
 import { TeacherOptionsPanel } from "./TeacherOptionsPanel";
@@ -56,7 +56,7 @@ export function TeacherDashboard({
         body: JSON.stringify({ sessionCode, optionId, decision }),
       });
       if (!res.ok) throw new Error(String(res.status));
-      const updated = (await res.json()) as TeacherOption;
+      const updated = (await res.json()) as DashboardOption;
       mutationSeq.current += 1; // also discard polls that started while the POST was in flight
       setSnapshot((s) => ({
         ...s,

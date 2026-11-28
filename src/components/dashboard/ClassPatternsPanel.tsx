@@ -1,4 +1,4 @@
-import type { ClassPattern, Exercise } from "@/lib/types";
+import type { PatternSummary, Exercise } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { describeAnswer, humanize } from "./format";
 
@@ -9,7 +9,7 @@ export function ClassPatternsPanel({
   selected,
   onSelect,
 }: {
-  patterns: ClassPattern[];
+  patterns: PatternSummary[];
   exercises: Exercise[];
   names: Map<string, string>;
   selected: string | null;

@@ -1,13 +1,20 @@
 // Data access. Backed by src/mocks for now; swap to Supabase behind these same signatures.
 import type {
   Attempt,
-  ClassPattern,
+  DashboardOption,
   DashboardSnapshot,
   Exercise,
-  StudentDiagnosis,
-  TeacherOption,
+  PatternSummary,
+  StudentSummary,
 } from "@/lib/types";
-import { mockAttempts, mockDiagnoses, mockExercises, mockOptions } from "@/mocks";
+import { mockAttempts, mockDashboardOptions, mockExercises, mockStudents, mockStudentSummaries } from "@/mocks";
+
+export type Student = { id: string; name: string };
+
+export async function getStudents(sessionCode: string): Promise<Student[]> {
+  const ids = new Set(mockAttempts.filter((a) => a.sessionCode === sessionCode).map((a) => a.studentId));
+  return mockStudents.filter((s) => ids.has(s.id));
+}
 
 export async function getExercises(): Promise<Exercise[]> {
   return mockExercises;
@@ -21,12 +28,36 @@ export async function getAttempts(sessionCode: string): Promise<Attempt[]> {
   return mockAttempts.filter((a) => a.sessionCode === sessionCode);
 }
 
-export async function getDiagnoses(sessionCode: string): Promise<StudentDiagnosis[]> {
-  return mockDiagnoses.filter((d) => d.sessionCode === sessionCode);
+// Full history for one student, oldest first.
+export async function getStudentAttempts(sessionCode: string, studentId: string): Promise<Attempt[]> {
+  return mockAttempts
+    .filter((a) => a.sessionCode === sessionCode && a.studentId === studentId)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+// In-memory store for new attempts (mock); swap to Supabase insert later.
+const _newAttempts: Attempt[] = [];
+
+export async function submitAttempt(
+  attempt: Omit<Attempt, "id" | "createdAt">,
+): Promise<Attempt> {
+  const saved: Attempt = {
+    ...attempt,
+    id: `att-new-${Date.now()}`,
+    createdAt: new Date().toISOString(),
+  };
+  _newAttempts.push(saved);
+  return saved;
+}
+
+// ---- Teacher dashboard (view models; mock) ----
+
+export async function getStudentSummaries(sessionCode: string): Promise<StudentSummary[]> {
+  return mockStudentSummaries.filter((d) => d.sessionCode === sessionCode);
 }
 
 // Groups tagged attempts by misconception, most common first.
-export async function getClassPatterns(sessionCode: string): Promise<ClassPattern[]> {
+export async function getPatternSummaries(sessionCode: string): Promise<PatternSummary[]> {
   const attempts = await getAttempts(sessionCode);
   const byTag = new Map<string, Attempt[]>();
   for (const a of attempts) {
@@ -45,12 +76,12 @@ export async function getClassPatterns(sessionCode: string): Promise<ClassPatter
 }
 
 // In-memory teacher decisions (mock only). Kept on globalThis so dev hot-reload doesn't wipe them.
-type Decision = Pick<TeacherOption, "status" | "title" | "body" | "editedByTeacher" | "decidedAt">;
-const g = globalThis as typeof globalThis & { __optionDecisions?: Map<string, Decision> };
-const decisions = (g.__optionDecisions ??= new Map<string, Decision>());
+type Decision = Pick<DashboardOption, "status" | "title" | "body" | "editedByTeacher" | "decidedAt">;
+const gDecisions = globalThis as typeof globalThis & { __optionDecisions?: Map<string, Decision> };
+const decisions = (gDecisions.__optionDecisions ??= new Map<string, Decision>());
 
-export async function getTeacherOptions(sessionCode: string): Promise<TeacherOption[]> {
-  return mockOptions
+export async function getDashboardOptions(sessionCode: string): Promise<DashboardOption[]> {
+  return mockDashboardOptions
     .filter((o) => o.sessionCode === sessionCode)
     .map((o) => ({ ...o, ...decisions.get(o.id) }));
 }
@@ -65,16 +96,16 @@ export async function decideOption(
   sessionCode: string,
   optionId: string,
   decision: OptionDecision,
-): Promise<TeacherOption | undefined> {
-  const current = (await getTeacherOptions(sessionCode)).find((o) => o.id === optionId);
+): Promise<DashboardOption | undefined> {
+  const current = (await getDashboardOptions(sessionCode)).find((o) => o.id === optionId);
   if (!current) return undefined;
   if (decision.action === "reset") {
     decisions.delete(optionId);
-    return mockOptions.find((o) => o.id === optionId);
+    return mockDashboardOptions.find((o) => o.id === optionId);
   }
   const title = decision.action === "accept" ? (decision.title ?? current.title) : current.title;
   const body = decision.action === "accept" ? (decision.body ?? current.body) : current.body;
-  const original = mockOptions.find((o) => o.id === optionId)!;
+  const original = mockDashboardOptions.find((o) => o.id === optionId)!;
   const next: Decision = {
     status: decision.action === "accept" ? "accepted" : "dismissed",
     title,
@@ -88,9 +119,9 @@ export async function decideOption(
 
 export async function getDashboard(sessionCode: string): Promise<DashboardSnapshot> {
   const [diagnoses, patterns, options] = await Promise.all([
-    getDiagnoses(sessionCode),
-    getClassPatterns(sessionCode),
-    getTeacherOptions(sessionCode),
+    getStudentSummaries(sessionCode),
+    getPatternSummaries(sessionCode),
+    getDashboardOptions(sessionCode),
   ]);
   return { sessionCode, diagnoses, patterns, options, generatedAt: new Date().toISOString() };
 }

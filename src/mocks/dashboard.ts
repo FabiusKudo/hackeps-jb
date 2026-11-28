@@ -1,11 +1,11 @@
-import type { StudentDiagnosis, TeacherOption } from "@/lib/types";
+import type { StudentSummary, DashboardOption } from "@/lib/types";
 import { MOCK_SESSION_CODE } from "./attempts";
 
 const S = MOCK_SESSION_CODE;
 const updated = new Date(Date.UTC(2026, 10, 28, 10, 13)).toISOString();
 
 // What the diagnosis step (AI + heuristics) would produce from mockAttempts.
-export const mockDiagnoses: StudentDiagnosis[] = [
+export const mockStudentSummaries: StudentSummary[] = [
   {
     studentId: "stu-ana", name: "Ana", sessionCode: S, status: "challenge",
     reason: "3/3 correct with 1 hint total. Ready for something harder.",
@@ -34,7 +34,7 @@ export const mockDiagnoses: StudentDiagnosis[] = [
 ];
 
 // What the AI would suggest. These always start as "proposed": the teacher decides.
-export const mockOptions: TeacherOption[] = [
+export const mockDashboardOptions: DashboardOption[] = [
   {
     id: "opt-alias-reexplain", sessionCode: S, kind: "reexplain",
     title: "Re-explain: variables are labels, not boxes",
