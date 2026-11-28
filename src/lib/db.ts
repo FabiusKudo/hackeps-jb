@@ -1,6 +1,13 @@
 // Data access. Backed by src/mocks for now; swap to Supabase behind these same signatures.
 import type { Attempt, Exercise } from "@/lib/types";
-import { mockAttempts, mockExercises } from "@/mocks";
+import { mockAttempts, mockExercises, mockStudents } from "@/mocks";
+
+export type Student = { id: string; name: string };
+
+export async function getStudents(sessionCode: string): Promise<Student[]> {
+  const ids = new Set(mockAttempts.filter((a) => a.sessionCode === sessionCode).map((a) => a.studentId));
+  return mockStudents.filter((s) => ids.has(s.id));
+}
 
 export async function getExercises(): Promise<Exercise[]> {
   return mockExercises;

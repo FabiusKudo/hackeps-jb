@@ -1,9 +1,13 @@
+import { zodTextFormat } from "openai/helpers/zod";
+import { z } from "zod";
 import type { Exercise, Hint } from "@/lib/types";
-import { getOpenAI, hasOpenAIKey, MODEL } from "./client";
+import { getModel, getOpenAI } from "./client";
 import { checkHint } from "./hintGuard";
 import { HINT_SYSTEM } from "./prompts";
 
 const MAX_TRIES = 3;
+
+const HintOutput = z.object({ text: z.string().min(1).max(400) });
 
 const FALLBACK: Record<Hint["level"], string> = {
   1: "What do you expect this code to do, step by step? Where might that differ from what actually happens?",
@@ -18,7 +22,9 @@ function describeAnswer(exercise: Exercise, answer: unknown) {
   return JSON.stringify(answer);
 }
 
-function userPrompt(exercise: Exercise, answer: unknown, level: Hint["level"], rejected: string[]) {
+type HintInput = { exercise: Exercise; answer: unknown; level: Hint["level"]; language?: string };
+
+function userPrompt({ exercise, answer, level, language }: HintInput, rejected: string[]) {
   const code = exercise.lines.map((l, i) => `${i + 1}| ${l}`).join("\n");
   const solution =
     exercise.kind === "find_bug"
@@ -32,6 +38,7 @@ function userPrompt(exercise: Exercise, answer: unknown, level: Hint["level"], r
     solution,
     `Student's answer:\n${describeAnswer(exercise, answer)}`,
     `Give a level ${level} hint.`,
+    `Reply in: ${language ?? "the same language as the exercise title"}.`,
     rejected.length
       ? `Your previous hints were rejected because they ${rejected.join("; ")}. Write a different hint that avoids this.`
       : "",
@@ -40,28 +47,32 @@ function userPrompt(exercise: Exercise, answer: unknown, level: Hint["level"], r
 
 export type HintResult = { hint: Hint; source: "model" | "fallback"; rejections: string[][] };
 
-export async function generateHint(
-  exercise: Exercise,
-  answer: unknown,
-  level: Hint["level"],
-): Promise<HintResult> {
+export async function generateHint(input: HintInput): Promise<HintResult> {
+  const { exercise, level } = input;
   const rejections: string[][] = [];
   const fallback = (): HintResult => ({ hint: { level, text: FALLBACK[level] }, source: "fallback", rejections });
 
-  if (!hasOpenAIKey()) return fallback();
+  const model = getModel();
+  if (!model) return fallback();
 
   try {
     for (let i = 0; i < MAX_TRIES; i++) {
-      const res = await getOpenAI().responses.create({
-        model: MODEL,
+      const res = await getOpenAI().responses.parse({
+        model,
         instructions: HINT_SYSTEM,
-        input: userPrompt(exercise, answer, level, rejections.flat()),
+        input: userPrompt(input, rejections.flat()),
+        text: { format: zodTextFormat(HintOutput, "hint") },
       });
-      const text = res.output_text.trim();
+      const parsed = HintOutput.safeParse(res.output_parsed);
+      if (!parsed.success) {
+        rejections.push(["did not match the required format"]);
+        continue;
+      }
+      const text = parsed.data.text.trim();
       const check = checkHint(text, exercise);
-      if (text && check.ok) return { hint: { level, text }, source: "model", rejections };
-      rejections.push(check.ok ? ["were empty"] : check.reasons);
-      console.warn(`[hint] rejected try ${i + 1} for ${exercise.id}:`, rejections.at(-1));
+      if (check.ok) return { hint: { level, text }, source: "model", rejections };
+      rejections.push(check.reasons);
+      console.warn(`[hint] rejected try ${i + 1} for ${exercise.id}:`, check.reasons);
     }
   } catch (err) {
     console.error("[hint] model call failed:", err);

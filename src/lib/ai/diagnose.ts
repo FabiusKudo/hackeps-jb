@@ -3,7 +3,7 @@ import { z } from "zod";
 import { getExercises, getStudentAttempts } from "@/lib/db";
 import type { StudentDiagnosis } from "@/lib/types";
 import { mockDiagnoses } from "@/mocks";
-import { getOpenAI, hasOpenAIKey, MODEL } from "./client";
+import { getModel, getOpenAI } from "./client";
 import { DIAGNOSE_SYSTEM } from "./prompts";
 
 const DiagnosisOutput = z.object({
@@ -25,7 +25,8 @@ export async function diagnoseStudent(sessionCode: string, studentId: string): P
   const fallback = (): StudentDiagnosis =>
     mock ?? { ...base, hypothesis: "Not enough signal to diagnose yet.", evidence: [], confidence: "low", needs: "on_track" };
 
-  if (!hasOpenAIKey()) return fallback();
+  const model = getModel();
+  if (!model) return fallback();
 
   const exercises = new Map((await getExercises()).map((e) => [e.id, e]));
   const history = attempts
@@ -45,7 +46,7 @@ export async function diagnoseStudent(sessionCode: string, studentId: string): P
 
   try {
     const res = await getOpenAI().responses.parse({
-      model: MODEL,
+      model,
       instructions: DIAGNOSE_SYSTEM,
       input: `Student ${studentId}, ${attempts.length} attempts (oldest first):\n\n${history}`,
       text: { format: zodTextFormat(DiagnosisOutput, "student_diagnosis") },

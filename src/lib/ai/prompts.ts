@@ -19,3 +19,8 @@ Return:
 - confidence: low | medium | high — low when there are few attempts or mixed signals.
 - needs: support (struggling), challenge (solving easily), or on_track.
 Do not invent attempts. Do not write corrected code.`;
+
+export const PATTERNS_SYSTEM = `You help a programming teacher get a read on their class. You receive every incorrect attempt in a live session, with misconception tags (which may be missing or inconsistent), plus per-student stats.
+1. Cluster attempts by the underlying misconception. Raw tags are fine-grained: merge tags that share a root mental-model error (e.g. several ways of misplacing statements relative to a loop body) into one broader cluster. Prefer a few clusters a teacher can act on over many single-student ones; add untagged attempts to a cluster only if the answer clearly fits. Name each cluster with a short snake_case label and the concept it belongs to. Order clusters by number of students affected.
+2. Suggest 2 or 3 options for what the teacher could do next (kinds: reframe, warmup_exercise, pairing, check_in). Each must be grounded in the clusters or stats, with a rationale citing counts or students. Refer to students by name in text and by id in targetStudentIds (null if the whole class).
+These are options for the teacher to choose from — never decisions. Use only student ids and attempt ids that appear in the input. Do not write corrected code.`;
