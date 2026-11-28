@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { OptionDecision } from "@/lib/db";
 import { subscribeToAttempts } from "@/lib/realtime";
 import type { DashboardSnapshot, Exercise, DashboardOption } from "@/lib/types";
+import { ClassCounters } from "./ClassCounters";
 import { ClassPatternsPanel } from "./ClassPatternsPanel";
 import { StudentGrid } from "./StudentGrid";
 import { TeacherOptionsPanel } from "./TeacherOptionsPanel";
@@ -95,6 +96,7 @@ export function TeacherDashboard({
         <div>
           <p className="text-sm text-muted-foreground">Session</p>
           <h1 className="font-mono text-2xl font-semibold tracking-wide">{sessionCode}</h1>
+          {snapshot.session?.title && <p className="text-sm">{snapshot.session.title}</p>}
         </div>
         <p className="text-xs text-muted-foreground" aria-live="polite">
           {stale ? (
@@ -109,6 +111,8 @@ export function TeacherDashboard({
           </time>
         </p>
       </header>
+
+      <ClassCounters students={snapshot.diagnoses} exerciseCount={snapshot.session?.exerciseIds.length ?? 0} />
 
       <StudentGrid diagnoses={snapshot.diagnoses} highlighted={highlighted} />
 
