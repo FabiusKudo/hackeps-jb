@@ -26,3 +26,9 @@ export function isCorrect(exercise: Exercise, answer: unknown): boolean {
     }
   }
 }
+
+// Contract entry point (CONTRACTS.md). `detail` is a short, solution-free note for the student UI.
+// STUB(owner: stream 1): detail not filled yet; find_bug `reason` / explanation fields are ignored.
+export function gradeAttempt(exercise: Exercise, answer: unknown): { correct: boolean; detail?: string } {
+  return { correct: isCorrect(exercise, answer) };
+}

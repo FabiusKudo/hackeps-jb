@@ -1,5 +1,7 @@
 # CLAUDE.md — HackEPS 2026 · JetBrains challenge
 
+Read docs/BRIEF.md and docs/PLAN.md before planning.
+
 ## What we're building
 A classroom tool that teaches programming WITHOUT students writing code from scratch.
 - **Students** solve: Parsons problems (reorder code lines), "find the bug", "predict the output".

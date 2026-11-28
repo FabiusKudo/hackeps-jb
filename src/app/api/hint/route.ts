@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { generateExplainQuestion, generateHint } from "@/lib/ai/hints";
 import { getExercise, getHintEvents, getHintsUsed, getLatestDiagnosis, recordHint } from "@/lib/db";
-import { isCorrect } from "@/lib/grade";
+import { isCorrect } from "@/lib/grading";
 import type { Hint } from "@/lib/types";
 
 // Level is NOT taken from the client: it's derived from how many hints this student already used here.
