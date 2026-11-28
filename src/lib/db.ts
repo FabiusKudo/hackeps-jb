@@ -27,3 +27,18 @@ export async function getStudentAttempts(sessionCode: string, studentId: string)
     .filter((a) => a.sessionCode === sessionCode && a.studentId === studentId)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
+
+// In-memory store for new attempts (mock); swap to Supabase insert later.
+const _newAttempts: Attempt[] = [];
+
+export async function submitAttempt(
+  attempt: Omit<Attempt, "id" | "createdAt">,
+): Promise<Attempt> {
+  const saved: Attempt = {
+    ...attempt,
+    id: `att-new-${Date.now()}`,
+    createdAt: new Date().toISOString(),
+  };
+  _newAttempts.push(saved);
+  return saved;
+}
