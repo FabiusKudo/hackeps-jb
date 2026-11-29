@@ -28,7 +28,41 @@ export function isCorrect(exercise: Exercise, answer: unknown): boolean {
 }
 
 // Contract entry point (CONTRACTS.md). `detail` is a short, solution-free note for the student UI.
-// STUB(owner: stream 1): detail not filled yet; find_bug `reason` / explanation fields are ignored.
 export function gradeAttempt(exercise: Exercise, answer: unknown): { correct: boolean; detail?: string } {
-  return { correct: isCorrect(exercise, answer) };
+  const correct = isCorrect(exercise, answer);
+  if (correct) return { correct: true };
+
+  switch (exercise.kind) {
+    case "parsons": {
+      if (!Array.isArray(answer)) return { correct: false, detail: "Unexpected answer format." };
+      const firstWrong = (answer as number[]).findIndex(
+        (idx, pos) => exercise.lines[Number(idx)] !== exercise.lines[pos],
+      );
+      if (firstWrong !== -1) {
+        return {
+          correct: false,
+          detail: `Line ${firstWrong + 1} doesn't look right yet — think about what needs to happen at that step.`,
+        };
+      }
+      return { correct: false, detail: "The order isn't quite right. Think about which step comes first." };
+    }
+    case "find_bug": {
+      const line = (answer as { line?: unknown } | null)?.line;
+      if (typeof line !== "number") return { correct: false, detail: "Tap a line to select it." };
+      return {
+        correct: false,
+        detail: `Line ${line + 1} isn't where the bug is. Look carefully at what each line does.`,
+      };
+    }
+    case "predict_output": {
+      const output = (answer as { output?: unknown } | null)?.output;
+      if (typeof output !== "string" || output.trim() === "") {
+        return { correct: false, detail: "Type what you think the program will print." };
+      }
+      return {
+        correct: false,
+        detail: "That's not quite the output — trace through the code step by step.",
+      };
+    }
+  }
 }

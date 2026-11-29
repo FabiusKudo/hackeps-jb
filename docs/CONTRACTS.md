@@ -102,9 +102,9 @@ createSession(input: { title: string; exerciseIds: string[] }): Promise<Session>
 getSession(code): Promise<Session | null>
 addExerciseToSession(code, exercise: Exercise): Promise<Exercise>   // saves + appends id
 getSessionExercises(code): Promise<Exercise[]>                       // session order
-saveInsights(insights: SessionInsights): Promise<void>               // STUB: in memory
-getInsights(code): Promise<SessionInsights | null>                   // STUB: in memory
-getOptionDecisions(code): Promise<OptionDecisionRecord[]>
+saveInsights(insights: SessionInsights): Promise<void>               // Supabase `insights`; memory fallback
+getInsights(code): Promise<SessionInsights | null>                   // mock mode: DEMO42 starts with mockSessionInsights
+getOptionDecisions(code): Promise<OptionDecisionRecord[]>           // mock mode: in-memory decisions
 getAttemptCount(code): Promise<number>
 toDashboardOption(code, o: TeacherOption): DashboardOption
 ```
@@ -113,7 +113,7 @@ toDashboardOption(code, o: TeacherOption): DashboardOption
 gradeAttempt(exercise: Exercise, answer: unknown): { correct: boolean; detail?: string }
 isCorrect(exercise, answer): boolean   // existing; used by /api/hint
 ```
-### src/lib/ai/insights.ts — owner: stream 3 (all STUB, no OpenAI yet)
+### src/lib/ai/insights.ts — owner: stream 3
 ```ts
 classifyAttempt(attempt: Attempt, exercise: Exercise): Promise<{ misconception?: string; evidence?: string }>
 refreshInsights(sessionCode: string, opts?: { force?: boolean }): Promise<SessionInsights>
@@ -139,7 +139,7 @@ Existing AI modules stay: `ai/hints.ts` (`generateHint`, `generateExplainQuestio
 | `POST /api/generate` | 3 | `GenerateInput` | `{exercises: Exercise[]}` |
 | `POST /api/diagnose` | 3 | `{studentId, sessionCode}` | `StudentDiagnosis` |
 | `POST /api/patterns` | 3 | `{sessionCode}` | `{patterns: ClassPattern[], options: TeacherOption[]}` |
-| `POST /api/classify` | 3 | (STUB, ignores body) | `{misconception}` — prefer `classifyAttempt` in code |
+| `POST /api/classify` | 3 | `{exerciseId, answer}` | `{correct, misconception?, evidence?}` — prefer `classifyAttempt` in code |
 
 Errors: 400 `{error, details}` (zod), 404 unknown ids, 500 generic message (details logged server-side).
 

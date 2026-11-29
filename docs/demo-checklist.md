@@ -1,36 +1,42 @@
-# Checkpoint 1: manual demo checklist
+# Demo checklist (laptop + 2–3 phones, ~5 min)
 
-Goal: a student joins `/play/DEMO42`, submits a Parsons attempt, it is saved in Supabase, and the
-teacher dashboard shows that student and attempt within about 5 s, **on the Vercel deployment**.
+Roles: **Presenter** (laptop on the projector, teacher view) · **Phone A** "Marta" (gets stuck, then
+recovers) · **Phone B** "Leo" (strong) · optional **Phone C** (joins live to show the counter move).
 
-## One-time setup
+## T–30 min: setup
 
-- [ ] Supabase SQL editor: run `supabase/migrations/20261128164906_init.sql` and `20261128170300_grants.sql`
-      (already applied on the team project), then `20261128190000_sessions_students_hints_diagnoses.sql`.
-      All of them are safe to re-run.
-- [ ] Optional: `pnpm seed` loads the demo class (7 students, 23 attempts; off_by_one is the top pattern). `pnpm seed --reset` wipes DEMO42 (including live joins) and reloads it between rehearsals.
-- [ ] Vercel → Project → Settings → Environment Variables (Production + Preview):
-      `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (live push to the dashboard), `SUPABASE_SECRET_KEY`, `OPENAI_API_KEY`, `OPENAI_MODEL`. Redeploy after adding them.
-- [ ] Smoke test from a laptop: `node scripts/simulate-class.mjs https://<app>.vercel.app DEMO42` ends with `OK`.
+| # | Step | Expected result |
+|---|---|---|
+| 1 | Vercel production URL opens on the laptop and on every phone (same Wi-Fi or 4G) | Home page loads in < 2 s |
+| 2 | Supabase: all migrations in `supabase/migrations/` have been run (latest: `20261128200000_insights_session_exercises.sql`) | SQL editor: tables `insights` and column `sessions.exercise_ids` exist |
+| 3 | Vercel env vars: `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `OPENAI_API_KEY`, `OPENAI_MODEL` (Production + Preview) | Redeploy done after any change |
+| 4 | `pnpm seed:demo` (from a laptop with `.env.local`) | Prints `students: inserted 20`, `attempts: inserted 79`, `insights: 3 patterns (off_by_one×7, assign_vs_compare×5, copy_vs_reference×5), 3 options` |
+| 5 | Open `/teacher?session=DEMO42` | 20 cards: 9 support (red), 7 on track, 4 challenge. Patterns panel: off_by_one 7 · assign_vs_compare 5 · copy_vs_reference 5. 3 options (reframe range(), = vs == warm-up, pair Ana+Jordi) |
+| 6 | Reload the page | Same data (it comes from the DB, not memory) |
+| 7 | Phones: open `/play/DEMO42`, **don't join yet**. Bookmark it | Name screen |
+| 8 | Rehearse once on a copy: `pnpm seed:demo --code REHRSL`, play through, then `pnpm reset:demo --code REHRSL --drop` | Nothing touches DEMO42 |
+| 9 | Right before going on stage: `pnpm seed:demo` again | Timestamps are "the last 25 min" again |
 
-## Live run (laptop + 2 phones)
+**Fallbacks**: no OpenAI → hints are safe fixed questions and tags are rule-based (still works).
+Supabase down → nothing persists; switch to the backup screen recording. Phone Wi-Fi fails → use 4G or the laptop's second browser window.
 
-1. [ ] Laptop: open `https://<app>.vercel.app/teacher?session=DEMO42`. The header says **Live**, and the mock students show.
-2. [ ] Phone 1: open `https://<app>.vercel.app/play/DEMO42`, enter the name **Alex**, then tap Start.
-   - [ ] Within about 5 s, the laptop shows an **Alex** card saying "Joined, no answers yet."
-3. [ ] Phone 2: open `/play/DEMO42` and enter the name **Sam**. Within about 5 s, a **Sam** card appears.
-4. [ ] Phone 1 (Alex): put `total = 0` below the `for` line, then tap Check. The phone shows it's wrong.
-   - [ ] Within about 5 s, Alex shows 0/1 correct ("Working on …").
-5. [ ] Phone 1 (Alex): ask for a hint. The phone shows a question, not the answer. Fix the order and tap Check. The phone shows 🎉.
-   - [ ] Alex shows 1/2 correct, "Solved …", with the hint counted.
-6. [ ] Phone 2 (Sam): submit two different wrong orders.
-   - [ ] Sam turns **Needs support**: "2 wrong answers in a row …".
-7. [ ] Phone 1: reload and join again as **alex** (lower case). The laptop still shows one Alex card, not two.
-8. [ ] Supabase → Table editor: `students` has Alex and Sam under DEMO42. `attempts` has their 4 rows. `hints` has Alex's hint.
+## Live script
 
-## If something goes wrong
+| # | Who | Action | Expected result (say it out loud) |
+|---|---|---|---|
+| 1 | Presenter | Show the dashboard for DEMO42 | "A class of 20, 25 minutes in. Before reading a single answer, I can see 9 need support and 3 mistakes repeat." |
+| 2 | Presenter | Click a red card, e.g. **Jordi** | Drawer: 3 wrong answers on find_max, hypothesis "Reads range(1, len(numbers) + 1) as stopping at the last element…", confidence *high*, evidence = attempt ids |
+| 3 | Phone A | Join as "Marta" | Within 5 s a new card **Marta** appears on the dashboard (on track, "Joined, no answers yet") |
+| 4 | Phone B | Join as "Leo", solve the Parsons exercise correctly | Leo's card shows 1/1 correct. Leo gets an "explain why it works" question, not just "correct" |
+| 5 | Phone A | Find the bug on **find_max**: tap line 4 `if numbers[i] > best:` (wrong) | Kind feedback ("not quite"), no answer revealed. The dashboard shows Marta's attempt within 5 s, tagged off_by_one / symptom_not_cause |
+| 6 | Phone A | Tap **Hint** three times | Level 1 (vague question) → 2 → 3 (strong nudge about the last index). **None show the corrected line** |
+| 7 | Phone A | Tap the right line, `for i in range(1, len(numbers) + 1):` | Correct. Then the "explain why" question appears |
+| 8 | Phone A | Count_tens: tap line 4 `if s == 10:` twice (wrong) | Dashboard: Marta is now in the assign_vs_compare cluster (6 students), card turns red after 2 wrong in a row |
+| 9 | Presenter | Wait ~30 s (or press **Refresh insights**) | Patterns update. Marta gets her own diagnosis. The options may change; ids stay stable |
+| 10 | Presenter | Options: **Edit** "2-minute warm-up: = or == ?" (change the wording), **Accept** it. **Dismiss** the pairing | Option shows *accepted · edited*. Reload: the decision is still there. After the next refresh the dismissed pairing is **not** suggested again |
+| 11 | Presenter | `/teacher/new`: "Generate variants" for concept `equality`, kind find_bug | 1–3 drafts appear as **drafts**. Edit one line and approve it. Unapproved drafts are never saved |
+| 12 | Phone C | Refresh `/play/<new code>` or DEMO42 | The approved exercise is in the list (last) |
+| 13 | Presenter | Close on "Plan for tomorrow" (accepted options) | "The AI gave me evidence and options. I made the call." |
 
-- Header says "Connection lost": `/api/dashboard` is failing. Check the Vercel function logs. A `db.*` error
-  there usually means a missing env var or a migration that wasn't run.
-- The phone says "No class with code …": the `sessions` row is missing. Re-run the 2026-11-28 19:00 migration.
-- Locally, the warning `[db] … using read-only mocks` means `.env.local` has no Supabase keys, so nothing is saved.
+## Reset after the demo
+`pnpm reset:demo` (wipes DEMO42's live data; exercises stay) and then `pnpm seed:demo` for the next run.

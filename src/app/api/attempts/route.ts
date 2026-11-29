@@ -9,7 +9,7 @@ import { gradeAttempt } from "@/lib/grading";
 const Body = z.object({
   exerciseId: z.string().min(1),
   studentId: z.string().min(1),
-  sessionCode: z.string().min(1),
+  sessionCode: z.string().trim().min(1).max(32).transform((s) => s.toUpperCase()),
   answer: z.unknown().refine((v) => v !== undefined && v !== null, "answer is required"),
   studentName: z.string().trim().min(1).max(60).optional(), // display name for the dashboard
 });
@@ -25,12 +25,19 @@ export async function POST(request: Request) {
   const body = Body.safeParse(json);
   if (!body.success) {
     return Response.json(
-      { error: "invalid body", details: z.flattenError(body.error), issues: body.error.issues },
+      { error: "invalid body", details: z.flattenError(body.error) },
       { status: 400 },
     );
   }
-  const { exerciseId, studentId, sessionCode, answer, studentName } = body.data;
+  try {
+    return await record(body.data);
+  } catch (err) {
+    console.error("[api/attempts]", err);
+    return Response.json({ error: "could not save attempt" }, { status: 500 });
+  }
+}
 
+async function record({ exerciseId, studentId, sessionCode, answer, studentName }: z.infer<typeof Body>) {
   const exercise = await getExercise(exerciseId);
   if (!exercise) return Response.json({ error: "exercise not found" }, { status: 404 });
 

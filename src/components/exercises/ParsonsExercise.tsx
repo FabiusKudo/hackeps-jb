@@ -28,6 +28,7 @@ interface Props {
   studentId: string;
   studentName?: string; // shown on the teacher dashboard
   sessionCode: string;
+  language?: string;
   onComplete?: (correct: boolean) => void;
 }
 
@@ -119,6 +120,7 @@ export default function ParsonsExercise({
   studentId,
   studentName,
   sessionCode,
+  language = "English",
   onComplete,
 }: Props) {
   const [items, setItems] = useState<LineItem[]>(() => makeItems(exercise.lines));
@@ -192,7 +194,7 @@ export default function ParsonsExercise({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         // The server picks the level from how many hints this student already used here.
-        body: JSON.stringify({ exerciseId: exercise.id, studentId, sessionCode, answer }),
+        body: JSON.stringify({ exerciseId: exercise.id, studentId, sessionCode, answer, language }),
       });
       if (!res.ok) throw new Error("hint failed");
       const data: Hint = await res.json();
@@ -203,7 +205,7 @@ export default function ParsonsExercise({
     } finally {
       setHintLoading(false);
     }
-  }, [hintLoading, items, exercise.id, studentId, sessionCode, hintLevel]);
+  }, [hintLoading, items, exercise.id, studentId, sessionCode, hintLevel, language]);
 
   const done = status === "correct";
 
@@ -256,7 +258,20 @@ export default function ParsonsExercise({
       {/* hint box */}
       {hint && (
         <div className="rounded-lg bg-amber-50 dark:bg-amber-950 border border-amber-200 dark:border-amber-800 px-4 py-3 text-sm text-amber-900 dark:text-amber-100">
-          <span className="font-semibold">Hint {hint.level}:</span> {hint.text}
+          <div className="flex gap-1 mb-1">
+            {([1, 2, 3] as const).map((l) => (
+              <span
+                key={l}
+                className={[
+                  "inline-block w-2 h-2 rounded-full",
+                  hint.level >= l ? "bg-amber-500" : "bg-amber-200 dark:bg-amber-800",
+                ].join(" ")}
+                aria-hidden
+              />
+            ))}
+            <span className="ml-1 text-xs text-amber-700 dark:text-amber-300">Hint {hint.level} of 3</span>
+          </div>
+          {hint.text}
         </div>
       )}
 

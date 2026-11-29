@@ -11,7 +11,7 @@ const Body = z.object({
   studentId: z.string().min(1),
   sessionCode: z.string().min(1),
   answer: z.unknown(),
-  language: z.string().max(40).optional(), // e.g. "Catalan"; defaults to English
+  language: z.string().max(40).optional(), // "ca" | "es" | "en" or a name like "Català"; defaults to English
 });
 
 export async function POST(request: Request) {
@@ -28,7 +28,9 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
-  const { exerciseId, studentId, sessionCode, answer, language } = body.data;
+  const { exerciseId, studentId, sessionCode, answer } = body.data;
+  // Student's language: explicit body field (code or name), else the browser's first Accept-Language.
+  const language = body.data.language ?? request.headers.get("accept-language")?.split(",")[0]?.trim() ?? undefined;
 
   const exercise = await getExercise(exerciseId);
   if (!exercise) return Response.json({ error: "exercise not found" }, { status: 404 });
